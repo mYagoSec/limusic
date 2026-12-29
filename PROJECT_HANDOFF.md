@@ -630,7 +630,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Limite dos testes: validam transições de estado e o latch, não a entrega real aos endpoints Last.fm/ListenBrainz nem o transporte HTTP.
 
 **Próxima validação técnica**
-- CI de `Checks` e `Native app` deste commit ainda precisa executar. Só após o resultado verde marcar o primeiro item da Etapa 1 como validado.
+- A primeira execução de `Checks` (run `52616026659`) parou no `cargo fmt --all --check`: o formatador apontou apenas duas quebras de linha neste trecho recém-adicionado; a suíte de testes foi pulada por causa desse gate. As duas diferenças foram ajustadas sem mudança de lógica; a nova execução de CI ainda está pendente. `Native app` run `52616026613` continuou no job Windows.
 - Depois: generalizar a origem dos quadros sem alterar o vídeo musical; em seguida, protótipo isolado de LoopPlayer e validações V1/V2 no Windows. Não iniciar os provedores ou a UI de Animated Artwork antes desses gates.
 
 ---

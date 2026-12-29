@@ -1697,17 +1697,19 @@ mod tests {
     #[tokio::test]
     async fn a_song_video_switch_preserves_the_scrobble_sequence() {
         let mut s = test_scrobbler();
-        s.apply(Msg::Track(Box::new(identified_track(
-            "song", "Song", false, Some("video"),
-        )))).await;
+        s.apply(Msg::Track(Box::new(identified_track("song", "Song", false, Some("video"))))).await;
         s.apply(Msg::Duration(180.0)).await;
         position_ticks(&mut s, 90).await;
         assert!(s.scrobbled);
         let started_at = s.started_at;
 
         s.apply(Msg::Track(Box::new(identified_track(
-            "video", "Official Video", true, Some("song"),
-        )))).await;
+            "video",
+            "Official Video",
+            true,
+            Some("song"),
+        ))))
+        .await;
 
         assert_eq!(s.track.as_ref().unwrap().video_id, "video");
         assert!(s.track.as_ref().unwrap().is_video);
