@@ -55,7 +55,7 @@ pub const APP_NAME: &str = "Limusic";
 pub const APP_IDENTIFIER: &str = "com.myagosec.limusic";
 
 /// Linux desktop/icon and window-class name. Keep separate from the on-disk identifier.
-pub const APP_ID: &str = "limusic-native";
+pub const APP_ID: &str = "limusic-myagosec";
 
 fn scoped_dir(base: Option<std::path::PathBuf>) -> std::path::PathBuf {
     base.unwrap_or_else(std::env::temp_dir).join(APP_IDENTIFIER)
@@ -134,7 +134,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     cosmic_text::FontSystem::preload(data_dir.join("system-fonts.list"));
     // `limusic-native <link>` opens it once the window is up (#348), through the same channel a
-    // second launch and a `limusic://` open use. Skipped in the copy an update starts: that one
+    // second launch and a `limusic-myagosec://` open use. Skipped in the copy an update starts: that one
     // replays the old argv, and the link it was opened with has already played.
     let mut args: Vec<String> =
         std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
@@ -193,7 +193,7 @@ fn main() {
     // the window (`applicationShouldHandleReopen`, `ui::close_main`).
     #[cfg(target_os = "macos")]
     app.on_reopen(|cx| ui::show_main(cx));
-    // macOS: a `limusic://` open arrives as an Apple Event rather than in argv (the Tauri app's
+    // macOS: a `limusic-myagosec://` open arrives as an Apple Event rather than in argv (the Tauri app's
     // `RunEvent::Opened`), and can be there before the window is: the channel holds it, as it
     // holds a link at launch.
     #[cfg(target_os = "macos")]
