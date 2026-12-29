@@ -1,14 +1,16 @@
 name: Native app
-# Windows-only fork pipeline: test and compile the native app on Windows x64, then produce the
-# NSIS Setup.exe. No Linux or macOS application builds or portable archives are produced here.
-# The NSIS packaging stage uses Ubuntu only as a build host for makensis; its output is Windows Setup.
+
+# Windows 10/11 x64 only. Every pull-request update runs the native tests, builds both executables,
+# checks the Windows import table, creates the NSIS Setup.exe, then installs, launches and uninstalls
+# that Setup on a clean Windows runner while checking that the upstream app and user data are untouched.
+# No Linux or macOS product builds, installers or portable archives are produced.
 #
-# The workflow runs on pushes to work branches and PRs into dev. It never publishes a release.
-# The Windows test/build job also packages the runtime DLLs that a clean Windows installation needs.
-# The native README documents the only supported target and its Setup installer.
+# This is a test pipeline, not a release: it does not sign, publish or enable automatic updates.
+# The Setup artifact is named limusic-native-windows-setup and contains limusic-native-setup.exe.
 #
-# Release, not dev: cargo test --release shares compiled dependencies with the build after it, so
-# tests cost little extra.
+# Native cargo commands run inside native/: its .cargo/config.toml keeps the native app and
+# limusic-login in the same target directory. The root engine workspace is tested separately by
+# checks.yml on Windows with the same MSVC/libmpv setup.
 on:
   push:
     branches: [dev]
@@ -127,9 +129,10 @@ jobs:
           retention-days: 14
 
   # The setup, made on Linux from the Windows build with Ubuntu's NSIS (native/packaging/windows).
+  # NSIS packaging is performed on Windows too: the fork's CI has no Linux/macOS runners.
   windows-setup:
     needs: windows
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -139,22 +142,36 @@ jobs:
           name: limusic-native-windows
           path: build
 
-      - name: NSIS
+      - name: Install NSIS and build Setup.exe
+        shell: pwsh
         run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis && exit 0
-            [ "$attempt" = 3 ] && exit 1
-            echo "::warning::apt failed on attempt $attempt, retrying in 60 s"
-            sleep 60
-          done
+          $makensisCommand = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          $makensis = if ($makensisCommand) { $makensisCommand.Source } else { $null }
+          if (-not $makensis) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Chocolatey could not install NSIS" }
+            $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+            $candidates = @(
+              (Join-Path $env:ProgramFiles 'NSIS\makensis.exe'),
+              (Join-Path $programFilesX86 'NSIS\makensis.exe')
+            )
+            $makensis = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (-not $makensis -or -not (Test-Path -LiteralPath $makensis)) {
+            throw "makensis.exe was not found after NSIS setup"
+          }
 
-      - name: Setup
-        run: |
-          set -euo pipefail
-          VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' native/Cargo.toml | head -1)"
-          makensis -V2 -DVERSION="$VERSION" -DSRC="$PWD/build" -DICON="$PWD/assets/icons/icon.ico" \
-            -DOUT="$PWD/limusic-native-setup.exe" native/packaging/windows/installer.nsi
-          ls -l limusic-native-setup.exe
+          $cargo = Get-Content native/Cargo.toml -Raw
+          if ($cargo -notmatch '(?m)^version = "([^"]+)"$') { throw "Could not read native/Cargo.toml version" }
+          $version = $Matches[1]
+          $source = (Resolve-Path build).Path
+          $icon = (Resolve-Path assets/icons/icon.ico).Path
+          $output = Join-Path (Get-Location).Path "limusic-native-setup.exe"
+
+          & $makensis -V2 "-DVERSION=$version" "-DSRC=$source" "-DICON=$icon" "-DOUT=$output" "native/packaging/windows/installer.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "NSIS failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $output)) { throw "NSIS did not create limusic-native-setup.exe" }
+          Get-Item -LiteralPath $output | Format-List FullName,Length
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -162,3 +179,18 @@ jobs:
           path: limusic-native-setup.exe
           retention-days: 14
 
+  windows-installer-smoke:
+    needs: windows-setup
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: limusic-native-windows-setup
+          path: setup
+
+      - name: Install, self-check, uninstall and preserve upstream canaries
+        shell: pwsh
+        run: ./scripts/test-windows-setup.ps1 -SetupPath "setup/limusic-native-setup.exe"
