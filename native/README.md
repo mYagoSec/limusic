@@ -21,19 +21,17 @@ Windows and macOS help most: nobody on the project develops there.
 
 ### Releases
 
-Fork releases, when published, will be listed on the
-[mYagoSec/limusic releases page](https://github.com/mYagoSec/limusic/releases). Do not use upstream
-release installers for this fork. Download your
-system's file and install it as the table below says. When a newer version comes out, the app offers
-it in a banner and in Settings, About, then downloads it, checks its signature, installs it the same
-way and restarts. A copy that cannot replace itself (a .deb or .rpm install, macOS in a folder you
-cannot write to, a test build's loose folder) links to the download instead.
+No release has been published yet for this fork. When its first tested build is ready, it will
+appear on the [mYagoSec/limusic releases page](https://github.com/mYagoSec/limusic/releases).
+Do not install upstream release binaries into this fork. The inherited network updater is
+intentionally disabled until this fork has its own signed manifest, public key and release channel;
+for now, new versions must be downloaded and installed manually.
 
 | System | What to do |
 |---|---|
-| Windows 10 or 11 (x64) | Run `limusic_…_x64-setup.exe`. SmartScreen will warn about an unknown app: More info, Run anyway. It installs for your user only, without an admin prompt, and adds Limusic to the Start menu. The sign-in window needs WebView2, which Windows 10 and 11 already have. |
-| macOS 15 or later (Apple Silicon) | Open the fork's `.dmg` and drag `Limusic-mYagoSec.app` to Applications. It is not signed with an Apple certificate, so run `xattr -dr com.apple.quarantine "/Applications/Limusic-mYagoSec.app"` once before the first start. |
-| Linux (x86_64, glibc 2.39 or newer) | The AppImage updates itself: `chmod +x limusic_…_amd64.AppImage` and run it, from a folder you can write to such as `~/Applications`. It needs libmpv 2 and WebKitGTK 4.1 (for the sign-in window); started without libmpv, it says which package to install. Or install `limusic_…_amd64.deb` (Ubuntu 24.04, Debian 13 or newer: `sudo apt install ./limusic_…_amd64.deb`) or `.rpm` (Fedora 40 or newer: `sudo dnf install ./limusic-….rpm`), which bring those libraries with them. A package does not update itself: the app tells you when a new one is out, and you install it the same way. |
+| Windows 10 or 11 (x64) | The fork will use its own per-user setup and Start menu entry. Install manually from a fork release when one is published; the upstream app is left installed and untouched. |
+| macOS 15 or later (Apple Silicon) | The fork bundle is `Limusic-mYagoSec.app`. Install manually from a fork release when one is published. It is not signed with an Apple certificate, so the first start needs `xattr -dr com.apple.quarantine "/Applications/Limusic-mYagoSec.app"`. |
+| Linux (x86_64, glibc 2.39 or newer) | The AppImage needs libmpv 2 and WebKitGTK 4.1 (for the sign-in window); without libmpv it explains which package to install. The fork's `.deb` and `.rpm` use a separate package name and can be installed beside the upstream app. Updates are manual for now. |
 
 ### Test builds
 
@@ -45,10 +43,11 @@ signed in to GitHub): `limusic-native-windows-setup`, `limusic-native-macos` (th
 `limusic-native-linux` (the AppImage), `limusic-native-linux-deb` or `limusic-native-linux-rpm`. Pull
 requests get their own builds the same way.
 
-These are test builds of every change, before it reaches a release. An Actions artifact comes as
-a zip around the file: unzip it first, then install it as above (the AppImage needs its
-`chmod +x` again: the zip drops it). Once a newer version is out, a test build offers it like
-any other copy does.
+These are test builds of changes before a release. An Actions artifact comes as a zip around the
+file: unzip it first, then install it (the AppImage needs `chmod +x` again because the zip drops
+it). Automatic updates are disabled in the fork, so install newer artifacts manually. GitHub
+Actions has not yet produced a validated fork build; do not treat an artifact as ready until its
+checks have passed.
 
 ### Before you run it
 
@@ -74,7 +73,7 @@ The most useful reports right now are from Windows and macOS. Even "it doesn't o
 7. Anything that looks broken. [PARITY.md](PARITY.md) says what is
    not built yet, so check there before reporting something as missing.
 
-**Where to report:** the bug form, or Discord. Say your system, the
+**Where to report:** [the fork's GitHub Issues](https://github.com/mYagoSec/limusic/issues). Say your system, the
 version from Settings, About (a test build ends in its commit, such as `+22c54427`), your graphics
 card, what you did and what happened. Attach the log if something failed:
 `limusic-native.log` in
