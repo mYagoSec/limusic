@@ -1,6 +1,6 @@
 name: Native app (macOS)
 
-# The macOS half of native.yml, whose header says what a build does and why. A run of its own
+# The macOS half of native.yml, also run on fork work branches. A run of its own
 # because GitHub often has no Mac to give and drops the job after 15 min (D135): Linux and Windows
 # are then green without it, and mac-retry.yml (on master) re-runs this one by its name until a Mac
 # turns up. A run can only be re-run once all of it has finished, so inside native.yml that waited
@@ -8,7 +8,7 @@ name: Native app (macOS)
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, "work/**"]
   pull_request:
     branches: [dev]
   workflow_dispatch:
