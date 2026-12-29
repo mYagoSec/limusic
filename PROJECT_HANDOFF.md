@@ -363,10 +363,10 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 **Estado Git no último registro**
 - Branch: `work/continuity-handoff`.
-- HEAD no último registro: `5215d8c59713347a1772d502a2c9a9acaf4662dd` (confirmar de novo ao retomar, pois pode avançar).
-- Comparação com `dev`: 46 commits à frente, 0 atrás; 28 arquivos modificados/adicionados/removidos.
-- PR #1: open, draft, base `dev`, sem merge; head acompanha a branch.
-- Workflows: [Checks](https://github.com/mYagoSec/limusic/actions/workflows/checks.yml), [Native app Linux/Windows](https://github.com/mYagoSec/limusic/actions/workflows/native.yml) e [Native app macOS](https://github.com/mYagoSec/limusic/actions/workflows/native-macos.yml). Se não houver run automático, o responsável pode usar `Run workflow` e selecionar `work/continuity-handoff`.
+- HEAD de código/documentação confirmado antes desta atualização do handoff: `4c4b45b501b1d66a20562eec9df99e0204aa453c`. A atualização deste próprio handoff cria o commit seguinte; confirmar o HEAD novamente ao retomar.
+- Comparação com `dev`: 54 commits à frente, 0 atrás; 29 arquivos modificados/adicionados/removidos.
+- PR #1: open, draft, base `dev`, sem merge; head acompanha a branch de trabalho.
+- Workflows: [Checks](https://github.com/mYagoSec/limusic/actions/workflows/checks.yml), [Native app Linux/Windows](https://github.com/mYagoSec/limusic/actions/workflows/native.yml) e [Native app macOS](https://github.com/mYagoSec/limusic/actions/workflows/native-macos.yml). Todos incluem `workflow_dispatch`; se não houver run automático, o responsável pode usar `Run workflow` e selecionar `work/continuity-handoff`.
 
 **Não feito / não alegar**
 - Não foi possível clonar o repositório neste runtime; nenhum `cargo fmt`, `cargo test`, build, makensis, package script, execução de app ou teste visual foi executado.
