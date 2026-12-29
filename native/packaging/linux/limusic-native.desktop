@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Limusic
+Name=Limusic (mYagoSec)
 GenericName=Music Player
 Comment=Desktop YouTube Music client
 Exec=limusic-native %u
-Icon=limusic-native
+Icon=limusic-myagosec
 Terminal=false
 Categories=AudioVideo;Audio;Player;
-MimeType=x-scheme-handler/limusic;
-StartupWMClass=limusic-native
+MimeType=x-scheme-handler/limusic-myagosec;
+StartupWMClass=limusic-myagosec
