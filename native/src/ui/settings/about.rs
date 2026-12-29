@@ -101,7 +101,7 @@ impl Settings {
             .px_3()
             .label(t("common.save"))
             .on_click(|_, _, cx| save_diagnostics(cx));
-        vec![
+        let mut sections = vec![
             Section::bare(hero),
             Section::new(
                 "settings.sections.support",
@@ -140,39 +140,42 @@ impl Settings {
                             }),
                     )],
             ),
-            Section::new(
-                "settings.sections.updates",
-                vec![
-                    self.update_row(cx),
-                    Row::new("settings.general.update_banner")
-                        .hint("settings.general.update_banner_hint")
-                        .tall()
-                        .control(self.flag("update_banner", true, cx, |_, on, cx| {
-                            updates::banner_switched(on, cx)
-                        })),
-                    Row::new("settings.about.beta")
-                        .hint("settings.about.beta_hint")
-                        .tall()
-                        .control(self.beta_switch(cx)),
-                    back_row(cx),
-                ],
-            ),
-            Section::new(
-                "settings.sections.report",
-                vec![
-                    Row::new("settings.about.diagnostics")
-                        .hint("settings.about.diagnostics_hint")
-                        .tall()
-                        .control(copy),
-                    Row::new("settings.about.diagnostics_save")
-                        .hint("settings.about.diagnostics_save_hint")
-                        .control(save),
-                    Row::new("settings.about.report_issue")
-                        .hint("settings.about.report_issue_hint")
-                        .control(report),
-                ],
-            ),
-        ]
+        ];
+        if crate::update::ENABLED {
+            let mut update_rows = vec![
+                self.update_row(cx),
+                Row::new("settings.general.update_banner")
+                    .hint("settings.general.update_banner_hint")
+                    .tall()
+                    .control(self.flag("update_banner", true, cx, |_, on, cx| {
+                        updates::banner_switched(on, cx)
+                    })),
+                Row::new("settings.about.beta")
+                    .hint("settings.about.beta_hint")
+                    .tall()
+                    .control(self.beta_switch(cx)),
+            ];
+            if crate::update::CLASSIC_HANDOFF_ENABLED {
+                update_rows.push(back_row(cx));
+            }
+            sections.push(Section::new("settings.sections.updates", update_rows));
+        }
+        sections.push(Section::new(
+            "settings.sections.report",
+            vec![
+                Row::new("settings.about.diagnostics")
+                    .hint("settings.about.diagnostics_hint")
+                    .tall()
+                    .control(copy),
+                Row::new("settings.about.diagnostics_save")
+                    .hint("settings.about.diagnostics_save_hint")
+                    .control(save),
+                Row::new("settings.about.report_issue")
+                    .hint("settings.about.report_issue_hint")
+                    .control(report),
+            ],
+        ));
+        sections
     }
 }
 
