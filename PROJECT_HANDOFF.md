@@ -4,9 +4,9 @@
 
 **Última atualização:** 2026-12-29  
 **Repositório:** https://github.com/mYagoSec/limusic  
-**Branch de trabalho inicial:** \`work/continuity-handoff\`  
-**Branch de integração pretendida:** \`dev\`  
-**Base analisada no relatório:** \`SimoHypers/limusic\` commit \`24be2c27201af53db449f5ab83a5c3ff44528b68\` (2.0.1, 2026-12-28)
+**Branch de trabalho inicial:** `work/continuity-handoff`  
+**Branch de integração pretendida:** `dev`  
+**Base analisada no relatório:** `SimoHypers/limusic` commit `24be2c27201af53db449f5ab83a5c3ff44528b68` (2.0.1, 2026-12-28)
 
 ---
 
@@ -16,10 +16,10 @@ Use o prompt global no final deste documento. Ele não determina uma etapa fixa:
 
 ### Fontes que devem ser lidas
 
-1. **Este arquivo:** \`PROJECT_HANDOFF.md\` — contexto, decisões, progresso, testes e histórico de continuidade.
-2. **Direção mestre:** [\`docs/cloud-analysis/PROJECT_DIRECTION_1.md\`](docs/cloud-analysis/PROJECT_DIRECTION_1.md) — escopo funcional, arquitetura, contratos, etapas e critérios de aceitação.
-3. **Auditoria técnica completa:** [\`docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf\`](docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf) — 33 páginas, evidências por arquivo/linha, comparação dos quatro projetos, riscos, limitações e validações V1–V11. Ler o PDF diretamente, não apenas este resumo. Se o PDF também estiver anexado à conversa, inspecionar esse anexo. Se a conversa nova não tiver o anexo, abrir o PDF no repositório.
-4. **Regras de contribuição do código atual:** \`native/AGENTS.md\`, \`native/README.md\`, \`native/PARITY.md\`, \`native/SCREENS.md\`; consultar \`native/DECISIONS.md\` quando a regra exigir o motivo histórico.
+1. **Este arquivo:** `PROJECT_HANDOFF.md` — contexto, decisões, progresso, testes e histórico de continuidade.
+2. **Direção mestre:** [`docs/cloud-analysis/PROJECT_DIRECTION_1.md`](docs/cloud-analysis/PROJECT_DIRECTION_1.md) — escopo funcional, arquitetura, contratos, etapas e critérios de aceitação.
+3. **Auditoria técnica completa:** [`docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf`](docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf) — 33 páginas, evidências por arquivo/linha, comparação dos quatro projetos, riscos, limitações e validações V1–V11. Ler o PDF diretamente, não apenas este resumo. Se o PDF também estiver anexado à conversa, inspecionar esse anexo. Se a conversa nova não tiver o anexo, abrir o PDF no repositório.
+4. **Regras de contribuição do código atual:** `native/AGENTS.md`, `native/README.md`, `native/PARITY.md`, `native/SCREENS.md`; consultar `native/DECISIONS.md` quando a regra exigir o motivo histórico.
 5. **Código atual:** sempre inspecionar os arquivos realmente presentes na branch e os commits recentes. Não presumir que os caminhos, linhas, APIs ou conclusões do relatório antigo continuam idênticos.
 
 ### Hierarquia de evidências
@@ -90,16 +90,16 @@ A lista acima vem da auditoria da base 2.0.1; validar cada caminho no commit em 
 
 Separação obrigatória de responsabilidades:
 
-- **\`crates/core\`:** rede, identidade, regras de correspondência, provedores, cache, persistência, geração, eventos e regras de negócio.
-- **\`crates/innertube\`:** transporte/modelos do YouTube; não conhece UI nem sistema operacional.
-- **\`crates/player\`:** libmpv, decks, áudio e origens de quadros/reprodução.
-- **\`native/\`:** janela GPUI, páginas e controles; pede e desenha, não duplica lógica da engine.
+- **`crates/core`:** rede, identidade, regras de correspondência, provedores, cache, persistência, geração, eventos e regras de negócio.
+- **`crates/innertube`:** transporte/modelos do YouTube; não conhece UI nem sistema operacional.
+- **`crates/player`:** libmpv, decks, áudio e origens de quadros/reprodução.
+- **`native/`:** janela GPUI, páginas e controles; pede e desenha, não duplica lógica da engine.
 
 Reutilizar antes de criar: cliente HTTP compartilhado, runtime Tokio, Db, cache de capas, sistema de movimento, luz ambiente e textura dinâmica, conforme o código vigente.
 
 ### Vídeo decorativo / LoopPlayer
 
-A auditoria encontrou que \`VideoFrames\` no commit de referência depende de \`Arc<Decks>\` e do deck de áudio. O vídeo musical atual compartilha o relógio da faixa. Portanto, não conectar capas animadas ou Hero Video ao objeto que já toca música.
+A auditoria encontrou que `VideoFrames` no commit de referência depende de `Arc<Decks>` e do deck de áudio. O vídeo musical atual compartilha o relógio da faixa. Portanto, não conectar capas animadas ou Hero Video ao objeto que já toca música.
 
 Direção técnica:
 - Criar um consumidor/reprodutor separado, mudo e em loop, com sua própria instância mpv e thread.
@@ -122,43 +122,43 @@ Correspondência rigorosa:
 - Título precisa corresponder; Live/Remix/Acoustic/Sped up representam gravações diferentes.
 - Álbum normalizado sem apagar identidade de versões (ex.: Taylor's Version).
 - Single só pode usar clipe do álbum quando a gravação for a mesma.
-- Se ambas as durações existirem, aceitar diferença máxima de \`max(5 s, 5%)\`.
+- Se ambas as durações existirem, aceitar diferença máxima de `max(5 s, 5%)`.
 - Sem álbum conhecido, aceitar apenas correspondência de faixa com título, artista e duração confirmados.
 - Descartar compilações.
 - Incrementar versão do matcher quando regras de correspondência mudarem.
 
 ### Regra de cache: erro não é ausência
 
-Nunca persistir falha de rede, timeout, 5xx ou bloqueio temporário como \`miss\`.
+Nunca persistir falha de rede, timeout, 5xx ou bloqueio temporário como `miss`.
 
-- \`hit\`: resultado válido, validade proposta de 30 dias.
-- \`miss\`: resposta válida sem correspondência, validade proposta de 3 dias (Community: 24 h).
+- `hit`: resultado válido, validade proposta de 30 dias.
+- `miss`: resposta válida sem correspondência, validade proposta de 3 dias (Community: 24 h).
 - Rede/timeout/5xx: memória temporária, nova tentativa após intervalo de backoff.
 - 429: respeitar Retry-After e pausar o provedor.
 - 401/403: renovar credencial/token uma vez quando aplicável; depois pausar o provedor pelo prazo definido.
 - Guardar resultado por provedor para que mudar preferência não apague buscas válidas.
 - Chaves “em andamento” sempre precisam ser removidas também em cancelamento/erro (guard/Drop).
-- Downloads devem ser escritos em \`.part\`, validados e renomeados atomicamente.
+- Downloads devem ser escritos em `.part`, validados e renomeados atomicamente.
 
 ### Best Part
 
 - A origem é o heatmap “Mais repetidos” do YouTube, não reconhecimento de refrão.
-- O heatmap vem de requisição anônima do cliente WEB do YouTube; o \`next\` atual do YouTube Music não o fornece.
+- O heatmap vem de requisição anônima do cliente WEB do YouTube; o `next` atual do YouTube Music não o fornece.
 - Adotar cálculo do BitChord; o cálculo do LastWave pode inventar picos em curvas sem destaque.
 - Alvo: início do bloco de pico menos 0,8 s.
-- Respeitar as regras de validade da direção: pico real, duração compatível \`max(5 s, 5%)\`, alvo mínimo e distância do fim; não mostrar para podcast/live.
-- Cache indexado por \`video_id\`; trocar Song/Video muda identidade e invalida resultado anterior.
-- Seek via \`AppState::user_seek\`, sem contar tempo pulado para scrobbling.
+- Respeitar as regras de validade da direção: pico real, duração compatível `max(5 s, 5%)`, alvo mínimo e distância do fim; não mostrar para podcast/live.
+- Cache indexado por `video_id`; trocar Song/Video muda identidade e invalida resultado anterior.
+- Seek via `AppState::user_seek`, sem contar tempo pulado para scrobbling.
 - O botão deve ficar ancorado no próprio Play/Pause, não no centro da fileira, do cartão ou da janela; não deslocar controles.
 - Sem dados ou com divergência, o botão simplesmente não aparece.
 
 ### Artistas
 
-- \`channel_id\` do YouTube Music é a identidade local primária.
+- `channel_id` do YouTube Music é a identidade local primária.
 - Confirmar candidato da Apple/iTunes com músicas do artista, inclusive quando houver um único candidato; homônimo não confirmado significa não exibir mídia.
 - Hero Video, foto promocional, avatar e logo são categorias diferentes.
 - Banner do YouTube Music é a principal foto promocional atual; avatar nunca deve ser esticado como banner.
-- Apple Music \`og:image\` é fonte secundária de foto, depois de identidade confirmada.
+- Apple Music `og:image` é fonte secundária de foto, depois de identidade confirmada.
 - Logo/wordmark proposto: canal → MusicBrainz → MBID confirmado → fanart.tv. Cobertura, termos e chave precisam ser validados.
 - Assinatura manuscrita do BitChord não é logo e fica fora do plano inicial.
 - Na dúvida, manter nome em texto ou imagem estática correta; não mostrar identidade duvidosa.
@@ -184,7 +184,7 @@ Propostas relevantes:
 - Após fechar vídeo: voltar a até 20 MB da baseline em 60 s.
 - Hover/scroll: meta do projeto de cerca de 4–5 ms por frame.
 - Um decodificador decorativo; até dois pedidos simultâneos de artwork.
-- Cache em disco de clipes separado de \`audio-cache\`; limite proposto 256 MB, arquivo individual até 24 MB.
+- Cache em disco de clipes separado de `audio-cache`; limite proposto 256 MB, arquivo individual até 24 MB.
 - Modo de desempenho desliga vídeo decorativo, vidro e luz em movimento.
 
 Medições anteriores do projeto registradas no PDF (GTX 1060) incluem custo expressivo do vídeo 720p e memória adicional de GPU; são dados do projeto original, não medições deste fork nem do PC de teste.
@@ -241,37 +241,37 @@ Não marcar validações como concluídas apenas por inspeção estática. Regis
 ### Branches e divergência
 
 Na inspeção de 2026-12-29:
-- \`SimoHypers/limusic\` \`master\` (base auditada): \`24be2c27201af53db449f5ab83a5c3ff44528b68\`.
-- Fork \`mYagoSec/limusic\` \`dev\`: \`f14ef08d73903773c24201fc33b92e74f36899e8\`, alinhada ao upstream \`dev\` que foi consultado.
-- Fork \`master\`: \`29f4d183f3916ba903b928ebb5916711346af27a\`, contendo commit de documentos cujo pai é a base auditada master.
-- Comparação fork \`master...dev\`: divergente, 68 commits à frente em dev, 1 commit exclusivo em master e 139 arquivos com diferenças. Portanto, não tratar \`master\` como branch de integração nem copiar a auditoria antiga diretamente para o código novo sem comparar.
+- `SimoHypers/limusic` `master` (base auditada): `24be2c27201af53db449f5ab83a5c3ff44528b68`.
+- Fork `mYagoSec/limusic` `dev`: `f14ef08d73903773c24201fc33b92e74f36899e8`, alinhada ao upstream `dev` que foi consultado.
+- Fork `master`: `29f4d183f3916ba903b928ebb5916711346af27a`, contendo commit de documentos cujo pai é a base auditada master.
+- Comparação fork `master...dev`: divergente, 68 commits à frente em dev, 1 commit exclusivo em master e 139 arquivos com diferenças. Portanto, não tratar `master` como branch de integração nem copiar a auditoria antiga diretamente para o código novo sem comparar.
 
 ### Branch de trabalho criada
 
-- **\`work/continuity-handoff\`** criada a partir da ponta de \`dev\` \`f14ef08d73903773c24201fc33b92e74f36899e8\`.
-- A branch de trabalho é isolada; não editar \`dev\` diretamente.
-- PRs de mudanças de código devem mirar \`dev\`, seguindo \`native/AGENTS.md\` (um item por PR). Não fazer merge sem aprovação do responsável.
-- O conteúdo original de \`PROJECT_DIRECTION_1.md\` foi copiado para \`docs/cloud-analysis/PROJECT_DIRECTION_1.md\` na branch de trabalho.
-- O PDF original está em \`docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf\`; manter o arquivo intacto e disponível na branch de trabalho. Não reduzir a referência a um resumo.
+- **`work/continuity-handoff`** criada a partir da ponta de `dev` `f14ef08d73903773c24201fc33b92e74f36899e8`.
+- A branch de trabalho é isolada; não editar `dev` diretamente.
+- PRs de mudanças de código devem mirar `dev`, seguindo `native/AGENTS.md` (um item por PR). Não fazer merge sem aprovação do responsável.
+- O conteúdo original de `PROJECT_DIRECTION_1.md` foi copiado para `docs/cloud-analysis/PROJECT_DIRECTION_1.md` na branch de trabalho.
+- O PDF original está em `docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf`; manter o arquivo intacto e disponível na branch de trabalho. Não reduzir a referência a um resumo.
 
 ### Código efetivamente inspecionado na ponta de dev
 
-- \`native/src/main.rs\`: ainda define \`APP_NAME = "Limusic"\`, \`APP_ID = "limusic-native"\` e usa o diretório de dados \`com.limusic.desktop\`. O comentário indica que a aplicação nativa compartilha perfil e instância com o app Tauri original.
-- \`native/src/update.rs\`: \`MANIFEST\` ainda aponta para \`SimoHypers/limusic/releases/download/native/latest.json\`; \`PUBKEY\` é a chave do app original. Não permitir que builds do fork consultem/instalem releases originais.
-- \`crates/core/src/lastfm.rs\`: credenciais são lidas de variáveis de ambiente, arquivo \`lastfm.keys\` e valores de build; o fork precisa de credenciais próprias. Não incluir segredos no Git.
-- \`crates/player/src/frames.rs\`: \`VideoFrames\` ainda guarda \`Arc<Decks>\`; \`on_new_deck\` instala callback com \`OnceLock\`. Isso confirma o acoplamento que motiva a abstração/LoopPlayer.
-- \`crates/core/src/state.rs\`: existe \`user_seek\`, candidato correto para Best Part, mas revalidar assinatura e comportamento na branch atual.
+- `native/src/main.rs`: ainda define `APP_NAME = "Limusic"`, `APP_ID = "limusic-native"` e usa o diretório de dados `com.limusic.desktop`. O comentário indica que a aplicação nativa compartilha perfil e instância com o app Tauri original.
+- `native/src/update.rs`: `MANIFEST` ainda aponta para `SimoHypers/limusic/releases/download/native/latest.json`; `PUBKEY` é a chave do app original. Não permitir que builds do fork consultem/instalem releases originais.
+- `crates/core/src/lastfm.rs`: credenciais são lidas de variáveis de ambiente, arquivo `lastfm.keys` e valores de build; o fork precisa de credenciais próprias. Não incluir segredos no Git.
+- `crates/player/src/frames.rs`: `VideoFrames` ainda guarda `Arc<Decks>`; `on_new_deck` instala callback com `OnceLock`. Isso confirma o acoplamento que motiva a abstração/LoopPlayer.
+- `crates/core/src/state.rs`: existe `user_seek`, candidato correto para Best Part, mas revalidar assinatura e comportamento na branch atual.
 
 ### Instruções locais do projeto nativo já consultadas
 
-\`native/AGENTS.md\` requer, entre outras coisas:
-- Ler \`native/README.md\`, \`native/PARITY.md\` e o \`native/SCREENS.md\` inteiro antes de mudanças de UI.
+`native/AGENTS.md` requer, entre outras coisas:
+- Ler `native/README.md`, `native/PARITY.md` e o `native/SCREENS.md` inteiro antes de mudanças de UI.
 - Não inventar APIs GPUI; versões são fixas e vendorizadas; procurar símbolos no código vendorizado.
 - Não adicionar/trocar dependências como parte de outra tarefa.
-- Lógica de engine fica em \`crates/core\`, não em \`native/\`.
+- Lógica de engine fica em `crates/core`, não em `native/`.
 - Não reformatar arquivos não modificados.
 - Não fazer requisições YouTube repetitivas para teste; se surgir “Sign in to confirm you're not a bot”, parar requisições live.
-- Antes de declarar concluído: \`cargo fmt --check\` e \`cargo test\` dentro de \`native/\`; se mudar crates, também \`cargo test -p limusic-core\` na raiz; executar/inspecionar o app e testar layouts aplicáveis.
+- Antes de declarar concluído: `cargo fmt --check` e `cargo test` dentro de `native/`; se mudar crates, também `cargo test -p limusic-core` na raiz; executar/inspecionar o app e testar layouts aplicáveis.
 
 ### Lacunas do fork que continuam abertas
 
@@ -321,13 +321,13 @@ Até o nome/identificador ser escolhido, não renomear de forma arbitrária os i
 ### 2026-12-29 — Início da continuidade no fork limpo
 
 **Feito**
-- Fork \`mYagoSec/limusic\` confirmado.
-- PDF técnico de 33 páginas e \`PROJECT_DIRECTION_1.md\` lidos.
-- \`native/AGENTS.md\`, \`native/README.md\`, \`native/PARITY.md\`, \`native/SCREENS.md\` consultados para conhecer regras e estado nativo.
-- Confirmada diferença entre a base auditada \`master\` 2.0.1 e a branch \`dev\` mais nova (68 commits à frente, 139 arquivos divergentes).
-- Criada \`work/continuity-handoff\` a partir da ponta de \`dev\`.
-- \`PROJECT_DIRECTION_1.md\` copiado integralmente para a branch de trabalho.
-- Código atual inspecionado em \`main.rs\`, \`update.rs\`, \`lastfm.rs\`, \`frames.rs\` e \`state.rs\`.
+- Fork `mYagoSec/limusic` confirmado.
+- PDF técnico de 33 páginas e `PROJECT_DIRECTION_1.md` lidos.
+- `native/AGENTS.md`, `native/README.md`, `native/PARITY.md`, `native/SCREENS.md` consultados para conhecer regras e estado nativo.
+- Confirmada diferença entre a base auditada `master` 2.0.1 e a branch `dev` mais nova (68 commits à frente, 139 arquivos divergentes).
+- Criada `work/continuity-handoff` a partir da ponta de `dev`.
+- `PROJECT_DIRECTION_1.md` copiado integralmente para a branch de trabalho.
+- Código atual inspecionado em `main.rs`, `update.rs`, `lastfm.rs`, `frames.rs` e `state.rs`.
 
 **Não feito / não alegar**
 - Nenhum código de produto modificado nesta fase.
@@ -339,11 +339,11 @@ Até o nome/identificador ser escolhido, não renomear de forma arbitrária os i
 **Estado técnico confirmado**
 - Updater na branch de dev ainda aponta para releases/chave do projeto original.
 - Perfil e ID de instância ainda compartilham identidade do app original.
-- Vídeo atual continua acoplado a \`Decks\`.
+- Vídeo atual continua acoplado a `Decks`.
 - Credenciais Last.fm têm caminho de arquivo/ambiente/build; credenciais próprias do fork não configuradas.
 
 **Próximo passo dinâmico**
-Na próxima sessão, primeiro verificar se este log continua refletindo o HEAD e o código. Depois reconciliar a branch \`dev\` atual com a base da auditoria, identificar o ponto seguro da Etapa 0 e avançar a menor unidade independente possível. Se a identidade do produto continuar indefinida, não bloquear tarefas técnicas que possam ser feitas sem ela; manter decisões de branding isoladas.
+Na próxima sessão, primeiro verificar se este log continua refletindo o HEAD e o código. Depois reconciliar a branch `dev` atual com a base da auditoria, identificar o ponto seguro da Etapa 0 e avançar a menor unidade independente possível. Se a identidade do produto continuar indefinida, não bloquear tarefas técnicas que possam ser feitas sem ela; manter decisões de branding isoladas.
 
 ---
 
@@ -351,7 +351,7 @@ Na próxima sessão, primeiro verificar se este log continua refletindo o HEAD e
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
 
-\`\`\`text
+```text
 Estamos continuando o projeto do fork LiMusic no GitHub:
 https://github.com/mYagoSec/limusic
 
@@ -394,4 +394,4 @@ REGRAS DE PRODUTO INEGOCIÁVEIS
 Se o nome/identificador do aplicativo ainda não estiver registrado como decisão confirmada no handoff ou no histórico do responsável, não invente um. Continue tarefas independentes disso e mantenha branding/IDs isolados até haver decisão.
 
 Comece pela verificação do estado atual do repositório e do código. Só depois decida o que fazer. Não pergunte novamente algo que já esteja respondido no histórico ou no handoff. Seja honesto sobre limitações e não prometa trabalho em segundo plano.
-\`\`\`
+```
