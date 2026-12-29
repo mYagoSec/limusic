@@ -399,7 +399,7 @@ Cada chave precisa de: texto em `locales/en.json`, tradução em `pt_BR.json`, e
 
 **Tarefas**
 
-- [ ] Testes da sequência do `Scrobbler` **antes** de tocar no player.
+- [x] Testes da sequência do `Scrobbler` **antes** de tocar no player.
 - [ ] Generalizar a origem dos quadros sem mudar o clipe musical.
 - [ ] `LoopPlayer` tocando arquivo local, em exemplo isolado.
 - [ ] **V1 e V2:** medir as quatro combinações e escolher.

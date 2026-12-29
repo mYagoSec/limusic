@@ -24,9 +24,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use libmpv2::Mpv;
 use libmpv2_sys as sys;
 
-use crate::video::{set_visible, shrink, GlDisplay};
+use crate::video::{shrink, GlDisplay};
 use crate::{Decks, Player};
 
 /// How long the contexts outlive the picture going off screen: closing the view and opening it again
@@ -51,6 +52,38 @@ pub struct VideoFrame {
 
 type Sink = Box<dyn Fn(VideoFrame) + Send + Sync>;
 
+/// A source of video frames, independent of where its mpv instance gets its audio.
+///
+/// Slots are stable for the lifetime of a `VideoFrames` handle and limited to `0..2`: the main
+/// player uses one slot per crossfade deck, while a secondary visual player can use slot zero
+/// without joining the main player's audio queue. `active_slot` must name a populated slot.
+pub(crate) trait FrameSource: Send + Sync + 'static {
+    fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>>;
+    fn active_slot(&self) -> usize;
+    fn set_visible(&self, on: bool);
+
+    /// Called when a slot is added after the frame renderer was created.
+    fn on_slot_added(&self, _wake: Box<dyn Fn() + Send + Sync>) {}
+}
+
+impl FrameSource for Decks {
+    fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>> {
+        if slot < 2 { Decks::mpv(self, slot).cloned() } else { None }
+    }
+
+    fn active_slot(&self) -> usize {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    fn set_visible(&self, on: bool) {
+        crate::video::set_visible(self, on);
+    }
+
+    fn on_slot_added(&self, wake: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.on_new_deck.set(wake);
+    }
+}
+
 /// The handle the window keeps. See [`Player::video_frames`].
 #[derive(Clone)]
 pub struct VideoFrames {
@@ -58,7 +91,7 @@ pub struct VideoFrames {
 }
 
 struct Shared {
-    decks: Arc<Decks>,
+    source: Arc<dyn FrameSource>,
     /// `(wayland, pointer)`: the window's display connection, for VA-API.
     display: Option<(bool, usize)>,
     on_frame: Sink,
@@ -76,7 +109,7 @@ struct Ctl {
     /// The box the picture fills, in device pixels, while it is on screen.
     size: Option<(u32, u32)>,
     glow: bool,
-    /// mpv has something new to draw, or a deck needs a context.
+    /// mpv has something new to draw, or a source slot needs a context.
     dirty: bool,
     running: bool,
     /// The thread has its contexts, so mpv can start a video output.
@@ -98,7 +131,7 @@ impl Shared {
             let c = self.ctl.lock().unwrap();
             c.ready && c.size.is_some()
         };
-        set_visible(&self.decks, on);
+        self.source.set_visible(on);
     }
 }
 
@@ -113,12 +146,24 @@ impl Player {
         on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
         on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
     ) -> VideoFrames {
+        VideoFrames::from_source(self.decks.clone(), display, on_frame, on_glow)
+    }
+}
+
+impl VideoFrames {
+    /// Build a renderer over any stable one- or two-slot video source.
+    pub(crate) fn from_source(
+        source: Arc<dyn FrameSource>,
+        display: Option<GlDisplay>,
+        on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
+        on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
+    ) -> Self {
         let display = display.map(|d| match d {
             GlDisplay::Wayland(p) => (true, p as usize),
             GlDisplay::X11(p) => (false, p as usize),
         });
         let shared = Arc::new(Shared {
-            decks: self.decks.clone(),
+            source: source.clone(),
             display,
             on_frame: Box::new(on_frame),
             on_glow: Box::new(on_glow),
@@ -127,16 +172,14 @@ impl Player {
             vis: Mutex::new(()),
         });
         let weak = Arc::downgrade(&shared);
-        let _ = self.decks.on_new_deck.set(Box::new(move || {
+        source.on_slot_added(Box::new(move || {
             if let Some(s) = weak.upgrade() {
                 s.poke();
             }
         }));
         VideoFrames { shared }
     }
-}
 
-impl VideoFrames {
     /// The picture fills a box of `size` device pixels, or nobody can see it (`None`): mpv stops
     /// decoding video at once, and the contexts go after [`IDLE_GRACE`].
     pub fn show(&self, size: Option<(u32, u32)>) {
@@ -199,7 +242,7 @@ fn off_thread(s: &Arc<Shared>, job: impl FnOnce(&Shared) + Send + 'static) {
     let _ = std::thread::Builder::new().name("mpv-frames-call".into()).spawn(move || job(&s));
 }
 
-/// mpv's render context for one deck.
+/// mpv's render context for one source slot.
 struct Ctx(*mut sys::mpv_render_context);
 
 impl Drop for Ctx {
@@ -252,17 +295,17 @@ fn take_redraw(ctx: *mut sys::mpv_render_context) -> bool {
     true
 }
 
-/// A video's size and the deck it was read on.
+/// A video's size and the source slot it was read on.
 type VideoSize = ((u32, u32), usize);
 
 /// The contexts and whatever they draw into. Field order is drop order: mpv's contexts go while
 /// the GL context they were made in is still current.
 struct Out {
     ctx: [Option<Ctx>; 2],
-    /// A deck whose context mpv refused, so it is not asked again on every wake.
+    /// A source slot whose context mpv refused, so it is not asked again on every wake.
     refused: [bool; 2],
     gl: Option<Gl>,
-    /// The video's own size and the deck it was read on, read off this thread (`off_thread`), and
+    /// The video's own size and the source slot it was read on, read off this thread (`off_thread`), and
     /// when it was last asked for.
     video: Arc<Mutex<Option<VideoSize>>>,
     asked: Option<(usize, Instant)>,
@@ -290,13 +333,13 @@ impl Out {
         out
     }
 
-    /// A render context for every deck that has none yet.
+    /// A render context for every source slot that has none yet.
     fn ensure(&mut self, s: &Shared) {
-        for deck in 0..2 {
-            if self.ctx[deck].is_some() || self.refused[deck] {
+        for slot in 0..2 {
+            if self.ctx[slot].is_some() || self.refused[slot] {
                 continue;
             }
-            let Some(mpv) = s.decks.mpv(deck) else { continue };
+            let Some(mpv) = s.source.mpv_for_slot(slot) else { continue };
             let mut init = sys::mpv_opengl_init_params {
                 get_proc_address: Some(gl_proc),
                 get_proc_address_ctx: std::ptr::null_mut(),
@@ -315,7 +358,7 @@ impl Out {
             }
             params.push(END);
             let mut ctx = std::ptr::null_mut();
-            // SAFETY: a live handle (the decks outlive this thread), a terminated parameter list
+            // SAFETY: a live handle (the source outlives this thread), a terminated parameter list
             // whose pointers outlive the call, and on the GL thread with its context current.
             let err = unsafe {
                 sys::mpv_render_context_create(&mut ctx, mpv.ctx.as_ptr(), params.as_mut_ptr())
@@ -324,14 +367,14 @@ impl Out {
                 // A context too old for mpv (a generic Windows GL 1.1, say): software for both
                 // decks, the GL ones freed first while their context is still current.
                 let error = sys::mpv_error_str(err);
-                tracing::warn!(deck, error, "video frames: mpv refused GL, rendering in software");
+                tracing::warn!(slot, error, "video frames: mpv refused GL, rendering in software");
                 self.ctx = [None, None];
                 self.gl = None;
                 return self.ensure(s);
             }
             if err < 0 {
-                tracing::warn!(deck, error = sys::mpv_error_str(err), "video frames: no context");
-                self.refused[deck] = true;
+                tracing::warn!(slot, error = sys::mpv_error_str(err), "video frames: no context");
+                self.refused[slot] = true;
                 continue;
             }
             // SAFETY: `s` outlives every context (see `on_update`).
@@ -342,7 +385,7 @@ impl Out {
                     s as *const Shared as *mut c_void,
                 )
             };
-            self.ctx[deck] = Some(Ctx(ctx));
+            self.ctx[slot] = Some(Ctx(ctx));
         }
     }
 
@@ -371,8 +414,8 @@ impl Out {
                 (c.size, c.glow)
             };
             self.ensure(s);
-            let deck = s.decks.active.load(Ordering::SeqCst);
-            let Some(ctx) = self.ctx[deck].as_ref().map(|c| c.0) else {
+            let slot = s.source.active_slot();
+            let Some(ctx) = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0) else {
                 drawn = size;
                 have = false;
                 continue;
@@ -392,7 +435,7 @@ impl Out {
             if !have && take_redraw(ctx) {
                 continue;
             }
-            let target = target(size, self.video_size(s, deck));
+            let target = target(size, self.video_size(s, slot));
             let glow = glow && self.last_glow.is_none_or(|t| t.elapsed() >= GLOW_EVERY);
             if glow {
                 self.last_glow = Some(Instant::now());
@@ -411,21 +454,21 @@ impl Out {
         }
     }
 
-    /// `dwidth` x `dheight` of the deck's video (its display size), re-read now and then off this
-    /// thread; the last answer meanwhile, none until the first.
-    fn video_size(&mut self, s: &Arc<Shared>, deck: usize) -> Option<(u32, u32)> {
-        let stale = self.asked.is_none_or(|(d, at)| d != deck || at.elapsed() >= SIZE_EVERY);
+    /// `dwidth` x `dheight` of the source slot's video, re-read now and then off this thread; the
+    /// last answer meanwhile, none until the first.
+    fn video_size(&mut self, s: &Arc<Shared>, slot: usize) -> Option<(u32, u32)> {
+        let stale = self.asked.is_none_or(|(d, at)| d != slot || at.elapsed() >= SIZE_EVERY);
         if stale {
-            self.asked = Some((deck, Instant::now()));
-            let slot = self.video.clone();
+            self.asked = Some((slot, Instant::now()));
+            let video = self.video.clone();
             off_thread(s, move |s| {
-                let Some(mpv) = s.decks.mpv(deck) else { return };
+                let Some(mpv) = s.source.mpv_for_slot(slot) else { return };
                 let read = |k| mpv.get_property::<i64>(k).ok().filter(|&v| v > 0).map(|v| v as u32);
-                *slot.lock().unwrap() = read("dwidth").zip(read("dheight")).map(|v| (v, deck));
+                *video.lock().unwrap() = read("dwidth").zip(read("dheight")).map(|v| (v, slot));
             });
         }
         let known = *self.video.lock().unwrap();
-        known.filter(|(_, d)| *d == deck).map(|(v, _)| v)
+        known.filter(|(_, s)| *s == slot).map(|(v, _)| v)
     }
 
     fn render_sw(

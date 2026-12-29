@@ -609,7 +609,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Não há assinatura Authenticode nem publicação em Releases. Não mesclar PR #1 sem aprovação explícita.
 
 **Próximo ponto de retomada**
-- O próximo teste que falta é a validação manual no Windows 10/11 x64 do responsável usando o Setup extraído: instalar lado a lado sem tocar no upstream, abrir a janela, autenticar, reproduzir uma faixa só em áudio e outra com vídeo, testar seek e teclas multimídia, deixar em uso prolongado e verificar a desinstalação sem perda dos dados do fork. Registrar cada resultado observado antes de avançar para features ou considerar o instalador pronto para usuários.
+- O responsável informou em 2026-12-29 que a versão instalada está funcionando. O registro dessa validação geral está na entrada seguinte. Continuam pendentes como ensaios separados: atualização sobre instalação existente (`/UPDATE`), soak prolongado e medições de CPU/RAM/GPU.
 ---
 
 ### 2026-12-29 — Validação manual reportada e testes de sequência do Scrobbler
@@ -629,9 +629,32 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Nenhum código de player, vídeo musical, UI ou engine foi alterado. Nenhuma dependência foi adicionada.
 - Limite dos testes: validam transições de estado e o latch, não a entrega real aos endpoints Last.fm/ListenBrainz nem o transporte HTTP.
 
+**Validação automatizada dos testes do Scrobbler**
+- `Checks` run `52616420896`, no commit `fa21b78b00d2bde1701898e1dece4dc2811fa30a`: sucesso completo. `cargo fmt --all --check`, scripts do repositório, `cargo test --all` (incluindo os quatro testes novos) e `cargo clippy` passaram.
+- `Native app` run `52616420822`, no mesmo commit: `cargo fmt --check (native)`, `cargo test (native)`, `cargo test (karaoke)` e build de `limusic-login` passaram. A compilação de `limusic-native` ainda estava em andamento quando a etapa de renderização foi preparada; não registrar esse run como sucesso integral.
+
 **Próxima validação técnica**
-- A primeira execução de `Checks` (run `52616026659`) parou no `cargo fmt --all --check`: o formatador apontou apenas duas quebras de linha neste trecho recém-adicionado; a suíte de testes foi pulada por causa desse gate. As duas diferenças foram ajustadas sem mudança de lógica; a nova execução de CI ainda está pendente. `Native app` run `52616026613` continuou no job Windows.
-- Depois: generalizar a origem dos quadros sem alterar o vídeo musical; em seguida, protótipo isolado de LoopPlayer e validações V1/V2 no Windows. Não iniciar os provedores ou a UI de Animated Artwork antes desses gates.
+- Generalizar a origem dos quadros sem alterar o caminho dos clipes musicais; executar CI do commit que contém essa refatoração. Depois, protótipo isolado de LoopPlayer e V1/V2 no Windows. Não iniciar provedores nem UI de Animated Artwork antes desses gates.
+
+---
+
+### 2026-12-29 — Origem de quadros desacoplada de `Decks` (implementação em validação)
+
+**Objetivo**
+- Preparar `VideoFrames` para receber um consumidor independente do player musical, sem mudar o comportamento visível dos clipes musicais.
+
+**Implementação neste marco**
+- Arquivo: `crates/player/src/frames.rs`.
+- Nova trait interna `FrameSource`: fornece MPV por slot, slot ativo, política de visibilidade e notificação quando um slot é adicionado.
+- `Decks` implementa `FrameSource` como adaptador do caminho existente: slot 0/1, `active` atual, `video::set_visible` e `on_new_deck` original.
+- `VideoFrames::from_source` monta o mesmo renderizador a partir de `Arc<dyn FrameSource>`. `Player::video_frames` mantém a API pública e delega ao adaptador `Decks`.
+- O renderizador continua limitado a dois slots; uma fonte secundária poderá usar somente o slot 0 e manter seu MPV fora da fila/decks de áudio.
+- A referência do MPV é clonada em `Arc` para a vida dos callbacks assíncronos; o acesso ao slot ativo é limitado com `get`, sem indexação que possa entrar em pânico caso uma fonte viole o contrato.
+- Nenhuma dependência nova, código de UI, configuração de áudio, deck principal ou lógica de busca/download foi alterada.
+
+**Limites**
+- Esta etapa só cria a abstração. `LoopPlayer` ainda não foi implementado, nenhum MP4 local foi testado por este código e nenhuma combinação V1 foi medida.
+- O commit desta refatoração ainda precisa passar `Checks` e `Native app`; até lá, não marcar a tarefa de generalização como concluída.
 
 ---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
