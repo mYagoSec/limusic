@@ -132,5 +132,8 @@ Section "Uninstall"
   ${If} $0 == '"$INSTDIR\${EXE}" "%1"'
     DeleteRegKey HKCU "${LINK_KEY}"
   ${EndIf}
+  ; Remove only this fork's own startup and notification registrations.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "limusic-myagosec"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.myagosec.limusic"
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd
