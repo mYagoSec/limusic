@@ -3860,3 +3860,46 @@ so the whole time, outside what Customize layout can remove, and turns it off.
 - **Not in a backup** (`private_session` is in neither list): a restore could turn it on unseen.
 - **Listen Together is not part of it:** a room is joined to be heard.
 **Binds:** anything new that writes down or sends what plays asks `Db::private_session` first.
+
+### F11. The fork uses its own profile and OS identity (2026-12-29, mYagoSec fork)
+
+**Decision:** keep the visible in-app label `Limusic` temporarily, but use `com.myagosec.limusic`
+as the technical identifier for data, config, notifications and the Windows/macOS single-instance
+identity. Linux uses its own `limusic-myagosec` app/desktop ID. The fork stores its data under the
+new identifier, never under the upstream `com.limusic.desktop` directory.
+
+**Why:** users must be able to run the fork beside the upstream app without sharing SQLite, account
+tokens, settings, logs, custom fonts, autostart entries, notification grouping or single-instance
+state. The final product name remains a separate owner decision; this technical identifier is not
+that decision.
+
+**Binds:** any new storage or OS integration added to the fork must use the fork's identifier and
+must not search, migrate, overwrite or delete the upstream app's data without an explicit,
+non-destructive migration plan.
+
+### F12. The fork does not take over the upstream application (2026-12-29, mYagoSec fork)
+
+**Decision:** no installer, first-run path, startup hook or update process may uninstall the
+upstream app, rewrite its shortcuts, replace its protocol handler, repoint its autostart entry or
+change its package registration. The Windows takeover implementation and its CI test were removed.
+
+The fork registers only `limusic-myagosec://`; the invite parser accepts legacy `limusic://`
+links when pasted manually, but the OS-level handler remains upstream-owned. The upstream
+`limusic.app` invite page is not fork-owned and cannot yet hand a link to this fork.
+
+**Updater:** fail closed. No upstream URL or signing key is used. Automatic checks, installation
+controls and “Back to classic” are disabled until the fork has its own manifest and signing key.
+New builds are installed manually until that work is complete.
+
+**Binds:** a new installer, package, deep link or update path must be tested beside a real upstream
+installation before release. Uninstall tests must prove that upstream files, registry entries,
+shortcuts, protocol handlers and autostart remain unchanged.
+
+### F13. The fork does not reuse upstream community credentials or support destinations (2026-12-29)
+
+**Decision:** Discord Rich Presence stays disabled until a fork-owned Discord application ID is
+configured at build time. The About page and bug-report form must not direct users to the upstream
+maintainer's Discord or Ko-fi; issue reporting points to this fork.
+
+**Binds:** external community links, OAuth applications, API credentials and support destinations
+must be fork-owned or explicitly labelled as upstream services. Do not copy upstream secrets.
