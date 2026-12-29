@@ -322,28 +322,34 @@ Até o nome/identificador ser escolhido, não renomear de forma arbitrária os i
 
 **Feito**
 - Fork `mYagoSec/limusic` confirmado.
-- PDF técnico de 33 páginas e `PROJECT_DIRECTION_1.md` lidos.
-- `native/AGENTS.md`, `native/README.md`, `native/PARITY.md`, `native/SCREENS.md` consultados para conhecer regras e estado nativo.
+- PDF técnico de 33 páginas e `PROJECT_DIRECTION_1.md` lidos; ambos estão preservados em `docs/cloud-analysis/` na branch de trabalho.
+- `native/AGENTS.md`, `native/README.md`, `native/PARITY.md`, `native/SCREENS.md` consultados.
 - Confirmada diferença entre a base auditada `master` 2.0.1 e a branch `dev` mais nova (68 commits à frente, 139 arquivos divergentes).
 - Criada `work/continuity-handoff` a partir da ponta de `dev`.
-- `PROJECT_DIRECTION_1.md` copiado integralmente para a branch de trabalho.
+- Criado `PROJECT_HANDOFF.md` com contexto, regras, matriz de etapas, estado inicial, fontes e prompt global de continuidade.
+- `PROJECT_DIRECTION_1.md` copiado integralmente para a branch; nome do PDF corrigido para `LIMUSIC_ANALISE_TECNICA_1.pdf`.
+- PDF incluído na branch preservando o blob original do GitHub.
 - Código atual inspecionado em `main.rs`, `update.rs`, `lastfm.rs`, `frames.rs` e `state.rs`.
+- Primeira correção da Etapa 0 implementada: o atualizador herdado fica desabilitado sem `LIMUSIC_FORK_UPDATE_MANIFEST` e `LIMUSIC_FORK_UPDATE_PUBKEY`; a URL de releases/notas foi direcionada ao fork, e a transição para o app clássico original foi desabilitada.
+- `native/src/ui/updates.rs` não inicia verificações silenciosas nem ações de atualização quando o canal próprio não está configurado.
+- `native/src/ui/settings/about.rs` esconde os controles de atualização enquanto o canal próprio estiver desabilitado.
 
 **Não feito / não alegar**
-- Nenhum código de produto modificado nesta fase.
-- Nenhum build, teste Rust ou execução de UI foi realizado nesta sessão.
+- CI, `cargo fmt`, `cargo test`, build ou execução visual ainda não foram confirmados nesta atualização.
 - Nenhuma medição de CPU/RAM/GPU feita.
 - Endpoints Apple, Tidal, Spotify, MusicBrainz/fanart.tv não foram validados ao vivo nesta sessão.
 - Identidade comercial/identificador do fork ainda não definidos.
+- Isolamento do diretório de dados, app ID, single-instance lock, credenciais próprias Last.fm/Discord e baseline ainda não implementados.
 
 **Estado técnico confirmado**
-- Updater na branch de dev ainda aponta para releases/chave do projeto original.
-- Perfil e ID de instância ainda compartilham identidade do app original.
+- O código atual de `native/src/update.rs` não contém mais URL/key de update do upstream. O updater é fail-closed: sem as duas configurações próprias, `check()` retorna sem fazer pedido.
+- A transição "Back to classic" para o aplicativo original está desligada; não confundir isso com a futura configuração do updater próprio.
+- Perfil e ID de instância ainda compartilham identidade do app original; Etapa 0 continua incompleta.
 - Vídeo atual continua acoplado a `Decks`.
 - Credenciais Last.fm têm caminho de arquivo/ambiente/build; credenciais próprias do fork não configuradas.
 
 **Próximo passo dinâmico**
-Na próxima sessão, primeiro verificar se este log continua refletindo o HEAD e o código. Depois reconciliar a branch `dev` atual com a base da auditoria, identificar o ponto seguro da Etapa 0 e avançar a menor unidade independente possível. Se a identidade do produto continuar indefinida, não bloquear tarefas técnicas que possam ser feitas sem ela; manter decisões de branding isoladas.
+Verificar HEAD, diff e CI da branch de trabalho. Corrigir qualquer falha de formatação/compilação antes de declarar a correção do updater pronta. Depois seguir a próxima unidade segura da Etapa 0, sem inventar o nome/ID do produto e sem modificar o perfil até haver uma estratégia de migração/isolamento testável.
 
 ---
 
