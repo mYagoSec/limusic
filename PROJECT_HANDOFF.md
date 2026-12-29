@@ -571,6 +571,46 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Só então extrair e entregar o executável `limusic-native-setup.exe`; manter PR #1 em draft e não mesclar sem aprovação explícita.
 
 ---
+### 2026-12-29 — Windows Setup aprovado no CI; artefato extraído para teste manual
+
+**Estado exato do código validado**
+- Repositório: mYagoSec/limusic.
+- Branch: work/continuity-handoff.
+- Commit de software validado: 753f5056d53debf4afbe4fac07d3946508319d54 (ci: invoke the Windows installer smoke test from its actual path).
+- PR #1 continua aberta em draft, com destino dev; não foi mesclada.
+- Os workflows de PR executaram sobre o merge temporário 992733a09eeae2aeab2a09fb049103bf99535516 (HEAD acima + base f14ef08d73903773c24201fc33b92e74f36899e8). O código da branch não foi alterado pelo merge temporário.
+
+**Resultados confirmados no GitHub Actions**
+- Checks run 52554013160: sucesso. Job Windows concluiu cargo fmt --all --check, scripts de verificação, cargo test --all e cargo clippy.
+- Native app run 52554013201: sucesso nos três jobs:
+  - windows: cargo fmt --check em native/, cargo test --release em native/, cargo test --release -p karaoke, builds release de limusic-login e limusic-native, verificação de imports (46 DLLs, correspondendo exatamente à allow-list), montagem do diretório com sete arquivos e upload do artifact.
+  - windows-setup: NSIS 3.13.0 instalado no runner e limusic-native-setup.exe gerado com 75.676.400 bytes; artifact limusic-native-windows-setup publicado.
+  - windows-installer-smoke: executou o script ./.github/scripts/test-windows-setup.ps1 no caminho corrigido. O log mostra instalação silenciosa, limusic-native.exe --self-check com exit code zero, desinstalação silenciosa e a mensagem final PASS. Os canários de diretório/perfil/atalho/registro/protocolo/autostart upstream permaneceram intactos; os dados do perfil do fork sobreviveram à desinstalação.
+- O runner usado foi Windows Server 2025. A aprovação é de CI Windows, não uma validação visual em uma instalação desktop Windows 10/11 do responsável.
+- PR gate run 52554815413 terminou em startup_failure sem jobs. O próprio .github/workflows/pr-gate.yml documenta que GitHub exige habilitar pull_request_target nas políticas do repositório público para esse workflow. Isso não bloqueou nem alterou os resultados dos workflows Checks e Native app.
+
+**Artefato obtido e conferido**
+- Artifact Actions: ID 18162530182, nome limusic-native-windows-setup, expira em 2027-01-12T16:10:01Z.
+- O ZIP do artifact foi baixado e seu SHA-256 local (76490818eda1c0d9cf391a2609062d8ca3db2f461631236f2924a9003351aa59) coincide com o digest SHA-256 informado pelo GitHub.
+- O ZIP contém somente limusic-native-setup.exe (75.676.400 bytes). O executável extraído é um instalador NSIS PE para Windows x64; SHA-256: 697a9c63227efca37506f21695d8cfd9412eb055dd86b6fb1e53024208fefabd.
+- O arquivo é um artifact de teste de CI com retenção limitada, não um release publicado. Este workflow não assina o Setup nem ativa o updater.
+
+**Inspeção de código e decisões preservadas**
+- native/packaging/windows/installer.nsi confirma instalação per-user em %LOCALAPPDATA%\Programs\Limusic mYagoSec, atalho próprio e registro de desinstalação próprio; registra somente limusic-myagosec:// e remove apenas seus próprios registros.
+- native/src/main.rs mantém APP_IDENTIFIER = com.myagosec.limusic e APP_ID = limusic-myagosec; native/src/update.rs permanece fail-closed sem manifesto/chave do fork. Isso segue F11/F12 e a forma de instalação definida em D87, respeitando o isolamento do fork.
+- Nenhum código do aplicativo ou dependência foi alterado neste marco de validação. O commit 753f5056... corrigiu o caminho do script no .github/workflows/native.yml; o script de smoke test existente foi executado sem edição nesta etapa. native/packaging/windows/installer.nsi, native/src/main.rs e native/src/update.rs foram inspecionados e não modificados.
+- Os builds concluíram com warnings de compilador/clippy, inclusive LNK4098 e avisos de código não usado no updater mantido desativado; não houve erro de build ou teste. Não foi feita limpeza desses avisos neste marco.
+
+**Limites e pendências — não declarar concluídos**
+- O smoke test usa canários simulados para demonstrar isolamento; não instalou uma cópia real do app upstream no runner.
+- O script não testa atualização sobre uma instalação anterior com /UPDATE, nem a execução da interface gráfica.
+- Não foram testados manualmente no desktop do responsável: primeiro start com janela real, login Google, reprodução de áudio, vídeo musical, seek, teclas multimídia, bandeja/notificações e estabilidade prolongada.
+- A validação de instalação/CI pode ser marcada como aprovada; o item amplo de paridade/validação Windows em native/PARITY.md permanece pendente até os testes adicionais acima. Não marcar reprodução, vídeo, desempenho ou release como validados.
+- Não há assinatura Authenticode nem publicação em Releases. Não mesclar PR #1 sem aprovação explícita.
+
+**Próximo ponto de retomada**
+- O próximo teste que falta é a validação manual no Windows 10/11 x64 do responsável usando o Setup extraído: instalar lado a lado sem tocar no upstream, abrir a janela, autenticar, reproduzir uma faixa só em áudio e outra com vídeo, testar seek e teclas multimídia, deixar em uso prolongado e verificar a desinstalação sem perda dos dados do fork. Registrar cada resultado observado antes de avançar para features ou considerar o instalador pronto para usuários.
+---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
