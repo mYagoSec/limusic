@@ -517,6 +517,22 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 ---
 
+### 2026-12-29 — Workflow syntax regression in CRLF-parser hotfix corrected
+
+**New failure evidence**
+- Push run `52542035644` was created as a failed workflow run with no jobs. The workflow filename, rather than its configured `name`, appeared as the run title, indicating the YAML could not be loaded.
+- Inspection of the saved `native.yml` found the replacement text had been serialized incorrectly: the version parser and `$source` assignment were concatenated on one line, with the validation and version assignment missing.
+
+**Correction**
+- Rebuild the affected PowerShell block line-by-line. The parser now matches the start of the `version = "..."` line without a line-end anchor; this accepts CRLF without embedding a backslash escape in the workflow source.
+- Restore the separate `$source`, `$icon`, `$output` and NSIS invocation lines.
+
+**Not done / not claimed**
+- The failed push run did not start any jobs and produced no Setup.
+- The new PR run must load the YAML, complete Windows tests/build, create Setup, and pass the install/uninstall smoke test before delivery.
+
+---
+
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.

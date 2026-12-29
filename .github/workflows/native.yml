@@ -161,7 +161,10 @@ jobs:
 
           $cargo = Get-Content native/Cargo.toml -Raw
           # Windows checkouts use CRLF; allow the carriage return before the line ending.
-          $versionMatch = [regex]::Match($cargo, '(?m)^version = "([^"]+)"\r?          $source = (Resolve-Path build).Path
+          $versionMatch = [regex]::Match($cargo, '(?m)^version = "([^"]+)"')
+          if (-not $versionMatch.Success) { throw "Could not read native/Cargo.toml version" }
+          $version = $versionMatch.Groups[1].Value
+          $source = (Resolve-Path build).Path
           $icon = (Resolve-Path assets/icons/icon.ico).Path
           $output = Join-Path (Get-Location).Path "limusic-native-setup.exe"
 
