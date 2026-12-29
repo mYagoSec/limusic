@@ -533,6 +533,22 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 ---
 
+### 2026-12-29 — Removed duplicate trailing fragment that prevented the Native workflow from loading
+
+**Evidence**
+- Push run `52542035644` failed before creating any job. The run title was the workflow path rather than `Native app`, which pointed to a YAML load/parse failure.
+- The saved `native.yml` contained a complete valid Windows job graph followed by an accidental duplicated fragment after the final smoke-test step, including an extra `)` and a second copy of NSIS/smoke steps.
+- The CRLF version parser itself is now correctly represented as a line match without an end anchor.
+
+**Correction**
+- Truncate the workflow file at its intended final `windows-installer-smoke` command, removing the extra closing character and duplicate tail.
+
+**Not done / not claimed**
+- The malformed workflow run did not start any jobs; there is still no Setup from that run.
+- The next run must demonstrate that GitHub loads the workflow and reaches all three Windows jobs: compile/test, NSIS Setup, and install/uninstall smoke.
+
+---
+
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
