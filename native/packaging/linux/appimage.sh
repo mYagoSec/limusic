@@ -36,7 +36,7 @@ chmod 755 "$app/AppRun"
 mkdir -p "$app/usr/lib/homebrew"
 ln -s /home/linuxbrew/.linuxbrew/lib/libmpv.so.2 "$app/usr/lib/homebrew/"
 cp "$HERE/limusic-native.desktop" "$app/"
-cp "$HERE/../../../assets/icons/128x128@2x.png" "$app/limusic-native.png"
+cp "$HERE/../../../assets/icons/128x128@2x.png" "$app/limusic-myagosec.png"
 ln -s limusic-native.png "$app/.DirIcon"
 
 mksquashfs "$app" "$work/fs" -root-owned -noappend -comp zstd -no-progress >/dev/null
