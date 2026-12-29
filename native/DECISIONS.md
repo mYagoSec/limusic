@@ -3903,3 +3903,20 @@ maintainer's Discord or Ko-fi; issue reporting points to this fork.
 
 **Binds:** external community links, OAuth applications, API credentials and support destinations
 must be fork-owned or explicitly labelled as upstream services. Do not copy upstream secrets.
+
+### F14. Import from the old Tauri profile requires an explicit opt-in (2026-12-29)
+
+**Decision:** `native/src/ui/carry.rs` may import supported settings and some personal UI data
+(saved library entries, pins, shortcuts, Edit Home and recent searches), but it must not read the
+upstream Tauri WebView profile on an ordinary fork launch. The owner must set
+`LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1` explicitly for the first import. It is non-destructive:
+the old profile is read-only, and existing settings in the fork database win.
+
+**Why:** the macOS fallback reader can locate `~/Library/WebKit/com.limusic.desktop`, which is
+outside the fork's new data directory. That implicit read would cross the profile boundary even
+though the SQLite database is separate. Linux uses the old profile's localstorage file when the
+explicit import is enabled; Windows WebView2 LevelDB is not read by the existing carry code.
+
+**Binds:** never enable this environment variable by default in installers or release workflows.
+Document its purpose and that it does not migrate accounts, credentials or the database. A future
+first-run migration UI must be explicit and preserve the old profile untouched.
