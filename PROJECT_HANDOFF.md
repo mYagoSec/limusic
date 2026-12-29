@@ -423,7 +423,7 @@ REGRAS DE PRODUTO INEGOCIÁVEIS
 - Não copiar bugs conhecidos de BitChord/LastWave.
 - Testar progressivamente, uma unidade coerente por vez, sem acumular regressões.
 
-Se o nome/identificador do aplicativo ainda não estiver registrado como decisão confirmada no handoff ou no histórico do responsável, não invente um. Continue tarefas independentes disso e mantenha branding/IDs isolados até haver decisão.
+Os identificadores técnicos atuais do fork são `com.myagosec.limusic` (perfil/config/instância/notifications) e `limusic-myagosec` (desktop ID e scheme). Preserve-os para manter isolamento, salvo decisão explícita em contrário. Eles não são o nome comercial final: enquanto o responsável não decidir a marca visível, mantenha o rótulo provisório `Limusic` e não invente uma reidentidade.
 
 Comece pela verificação do estado atual do repositório e do código. Só depois decida o que fazer. Não pergunte novamente algo que já esteja respondido no histórico ou no handoff. Seja honesto sobre limitações e não prometa trabalho em segundo plano.
 ```
