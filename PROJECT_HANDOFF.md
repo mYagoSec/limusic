@@ -269,6 +269,7 @@ Na inspeção de 2026-12-29:
 - macOS: `native/packaging/macos/Info.plist` usa bundle ID/URL ID `com.myagosec.limusic` e scheme `limusic-myagosec`; `bundle.sh` cria `Limusic-mYagoSec.app` e valida esse caminho.
 - Linux: pacote `limusic-myagosec`, libdir `/usr/lib/limusic-myagosec`, comando `limusic-myagosec`, desktop ID/ícone/WM class `limusic-myagosec`, URI scheme `limusic-myagosec`. Não há `Conflicts`, `Replaces` ou `Obsoletes` sobre o pacote upstream. AppImage usa seu próprio `.desktop` e `.DirIcon` com o novo ID.
 - `native/src/ui/settings/about.rs`: remove links ao Discord e Ko-fi do mantenedor upstream; o bug report aponta para `mYagoSec/limusic/issues`.
+- `native/src/ui/carry.rs`: automatic import from the old Tauri WebView profile is disabled. One-time, non-destructive import of supported settings, saved library, pins, shortcuts and recent searches requires `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`; the old profile remains read-only and existing fork settings win.
 - `README.md` e `native/README.md`: downloads/issues/discussions apontam para o fork; documentam o perfil separado, ausência de release validado e atualizações manuais enquanto o updater estiver fechado. O README da raiz identifica os serviços ainda upstream (como Limusic Lyrics).
 - O empacotador Linux usa um nome de mantenedor sem fingir um endereço de e-mail; o asset referenciado para o badge opcional do Discord foi confirmado no repositório.
 - `native/PARITY.md`: adiciona overlay para as validações do fork, mantendo instalação side-by-side, protocol, autostart e execução como pendentes.
@@ -281,6 +282,7 @@ Na inspeção de 2026-12-29:
 - O criador de links de Listen Together ainda gera URL HTTPS sob `limusic.app`, e a página web upstream abre `limusic://`. O fork não controla `limusic.app`; links novos não serão encaminhados automaticamente ao novo scheme até existir uma landing page/domínio do fork. Não distribuir convites do fork antes disso.
 - O `README` ainda aponta explicitamente para o upstream onde descreve a origem do fork, o app Android upstream e o serviço Limusic Lyrics upstream. Esses vínculos estão identificados como upstream, não como serviço nosso.
 - Last.fm usa o diretório/config/env do fork, mas ainda não há credenciais próprias configuradas no workflow/build. Discord Rich Presence segue desligado sem `LIMUSIC_FORK_DISCORD_APP_ID`.
+- A leitura do antigo perfil Tauri foi bloqueada por padrão; a importação de preferências e itens pessoais exige `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`.
 - O updater permanece intencionalmente desativado. É necessário criar chave de assinatura do fork, manifestos/release workflow próprios e fornecer as variáveis de build antes de reabilitá-lo.
 - O PDF/Direction definem validações do produto, mas nenhum dos novos instaladores, bundles ou pacotes foi compilado/executado nesta sessão.
 
@@ -355,6 +357,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Windows, macOS e Linux receberam identificadores de instalação, pacote, bundle, desktop, ícone e protocolo específicos do fork.
 - Listen Together usa `limusic-myagosec://`; parser mantém compatibilidade para link `limusic://` colado manualmente. A landing page HTTPS do upstream ainda é um bloqueio para compartilhar convites.
 - Discord Rich Presence está sem ID upstream e desativado até existir ID do fork. Last.fm lê config isolada; credenciais ainda não configuradas.
+- A migração do Tauri WebView antigo exige `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`; no padrão, nenhum conteúdo do perfil upstream é lido.
 - README raiz, README nativo, About, PARITY e DECISIONS atualizados para refletir o fork e os limites reais.
 - PR #1 atualizado para refletir o escopo completo; HEAD do PR acompanha a branch de trabalho.
 
@@ -380,6 +383,23 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Continuar Etapa 0. Só começar a fundação/LoopPlayer após baseline e regressões de reprodução estarem estabelecidas.
 
 ---
+
+
+### 2026-12-29 — Perfil antigo: migração agora opt-in
+
+**Feito**
+- `native/src/ui/carry.rs`: o fallback que lê `WebKit/com.limusic.desktop` no macOS e o localstorage legado no Linux exige agora `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`.
+- O caminho legado é calculado como sibling do perfil do fork (`com.limusic.desktop`), mas só é consultado após opt-in explícito.
+- A importação é não destrutiva: leva preferências e dados pessoais suportados ao DB do fork; não copia credenciais, contas nem o banco SQLite do upstream; configurações já existentes no fork prevalecem.
+- Adicionados testes unitários para o cálculo do diretório legado e para a regra de opt-in.
+- `native/README.md`, `native/PARITY.md`, `native/DECISIONS.md` e este handoff documentam o comportamento.
+
+**Não feito / não alegar**
+- Os novos testes não foram executados; CI continua sem runs e nenhum build/format/test foi confirmado.
+- Não testar a migração em dados reais antes de existir um build confiável; usar um perfil e dados de teste.
+
+**Próximo passo**
+- Validar compilação e testes no Actions ou num clone local. Depois testar perfil side-by-side em Windows e Linux/macOS; manter a migração desativada como padrão.
 
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
