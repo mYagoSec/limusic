@@ -49,7 +49,7 @@ cat > "$root/DEBIAN/control" <<EOF
 Package: limusic-myagosec
 Version: $PV
 Architecture: amd64
-Maintainer: mYagoSec <https://github.com/mYagoSec/limusic>
+Maintainer: mYagoSec (GitHub: https://github.com/mYagoSec/limusic)
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
 Depends: $depends
 Recommends: libvulkan1
