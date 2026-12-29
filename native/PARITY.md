@@ -54,6 +54,30 @@ plays and stays stable (2026-12-22); reports from both are still the most useful
       built (59e7e396), never run (D117, D118). Launch at login on Windows did not start in beta.2
       (a tester, 2026-12-22: the entry held a `\\?\` path); fixed, waiting on a tester
 
+## Fork overlay (mYagoSec)
+
+This section describes fork-specific differences from the upstream parity list above. A source
+change is not a runtime test; items below remain unchecked until tested on the stated platform.
+
+- [x] **Source isolation:** this fork uses a separate data/config identifier, single-instance
+  names, notification identity, autostart entry, app/desktop ID and `limusic-myagosec://` scheme.
+  Static code and packaging files were reviewed; no installer has been executed yet.
+- [x] **No upstream takeover:** the Windows classic-app uninstall/shortcut takeover code and its
+  CI test were removed. The fork must never uninstall or rewrite an upstream installation.
+- [x] **Updater fail-closed:** no upstream manifest or public key is shipped; update checks and
+  controls stay disabled until this fork has its own signed release channel.
+- [ ] **Windows:** install/uninstall the fork beside upstream; verify profile isolation, protocol
+  registration, autostart and that uninstall leaves the original app untouched.
+- [ ] **macOS:** install the separate bundle beside upstream; verify profile isolation, URL scheme,
+  autostart and uninstall behavior.
+- [ ] **Linux:** install AppImage and `.deb`/`.rpm` beside upstream; verify package coexistence,
+  desktop entry, icon, protocol and autostart.
+- [ ] **All systems:** verify Listen Together links open `limusic-myagosec://`. The upstream
+  `limusic.app` invite page is not fork-owned; its handoff to the new scheme remains a distribution
+  prerequisite.
+- [ ] **CI/build:** GitHub Actions has not produced a run for this working branch yet. Rust tests,
+  NSIS compilation and package scripts still need actual execution.
+
 ## Foundation and shell
 
 ### Engine, cipher, playback
