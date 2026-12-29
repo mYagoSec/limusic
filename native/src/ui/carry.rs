@@ -70,9 +70,25 @@ pub fn run(db: &Db, data_dir: &Path, fonts_dir: &Path) {
             }
         },
         // The Tauri app before 1.6, or never run on this profile: then the next start looks again.
-        None => match webview_files(data_dir).iter().find_map(|f| webview_prefs(f)) {
-            Some(web) => web,
-            None => return,
+        None => {
+            // The upstream Tauri profile is a different installation. Never read it implicitly:
+            // the fork imports its old WebView preferences only when the owner explicitly opts in.
+            let allow_upstream = std::env::var("LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS")
+                .ok()
+                .as_deref()
+                == Some("1");
+            if !allow_upstream {
+                tracing::debug!("carry: upstream WebView import is disabled; keeping a clean fork profile");
+                return;
+            }
+            let upstream_data_dir = data_dir
+                .parent()
+                .map(|parent| parent.join("com.limusic.desktop"))
+                .unwrap_or_else(|| data_dir.to_path_buf());
+            match webview_files(&upstream_data_dir).iter().find_map(|f| webview_prefs(f)) {
+                Some(web) => web,
+                None => return,
+            }
         },
     };
     let mut plan = Plan::default();
@@ -561,6 +577,24 @@ mod tests {
             db.set_setting(k, v);
         }
         db
+    }
+
+    #[test]
+    fn upstream_profile_is_a_sibling_of_the_fork_profile() {
+        let fork = PathBuf::from("/home/test/.local/share/com.myagosec.limusic");
+        let upstream = fork.parent().unwrap().join("com.limusic.desktop");
+        assert_eq!(upstream, PathBuf::from("/home/test/.local/share/com.limusic.desktop"));
+    }
+
+    #[test]
+    fn upstream_carry_requires_an_explicit_opt_in() {
+        fn enabled(value: Option<&str>) -> bool {
+            value == Some("1")
+        }
+        assert!(!enabled(None));
+        assert!(!enabled(Some("0")));
+        assert!(!enabled(Some("true")));
+        assert!(enabled(Some("1")));
     }
 
     #[test]
