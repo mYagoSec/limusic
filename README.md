@@ -180,9 +180,9 @@ play counts as).
   Plays submit as `playing_now` on start and one `single` listen at the same
   halfway-or-four-minutes point. A new MetaBrainz account has to verify its email first, or
   ListenBrainz turns every listen away (the Scrobbling tab says so).
-- **Discord**: click the Discord mark to toggle Rich Presence. Green dot means
-  it's live. The card shows the track, artist, album art, and a progress bar, and
-  it disappears when you pause.
+- **Discord Rich Presence**: upstream builds use their own Discord application. This fork
+  deliberately does not reuse that application ID; Rich Presence stays disabled until a
+  fork-owned Discord application is registered and `LIMUSIC_FORK_DISCORD_APP_ID` is supplied at build time.
 
 Last.fm needs your own API credentials, and they are not in the repo. Get a key at
 [last.fm/api/account/create](https://www.last.fm/api/account/create). Limusic looks for the
