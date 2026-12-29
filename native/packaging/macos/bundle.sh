@@ -117,7 +117,7 @@ TAR="$OUT/Limusic-Native.app.tar.gz"
 mkdir "$work/roundtrip"
 tar -xzf "$TAR" -C "$work/roundtrip"
 codesign --verify --deep --strict "$work/roundtrip/Limusic-mYagoSec.app"
-test -x "$work/roundtrip/Limusic.app/Contents/MacOS/limusic-native"
+test -x "$work/roundtrip/Limusic-mYagoSec.app/Contents/MacOS/limusic-native"
 
 # What testers download: the app beside a link to Applications.
 mkdir "$work/dmg"
