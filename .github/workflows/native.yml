@@ -274,20 +274,3 @@ jobs:
           path: limusic-native-setup.exe
           retention-days: 14
 
-  # The new app retires the classic one on Windows (native/src/takeover.rs), against the real 1.5.0
-  # setup. Goes with the classic app's last release workflows.
-  windows-takeover:
-    needs: windows-setup
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: limusic-native-windows-setup
-          path: setup
-
-      - name: Take over from 1.5.0
-        shell: pwsh
-        run: ./native/packaging/windows/test-takeover.ps1 -Setup setup/limusic-native-setup.exe
