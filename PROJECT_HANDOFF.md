@@ -674,6 +674,14 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Ainda precisa de `cargo fmt`, testes, build nativo e execução real com arquivo local antes de marcar a tarefa como concluída.
 
 ---
+
+### 2026-12-29 — Ajuste de `rustfmt` do protótipo
+
+- `Checks` run `52624929603` parou somente em `cargo fmt --all --check`, com duas diferenças de estilo no prazo do exemplo e no `if` do slot único. Os passos de teste foram pulados; não houve falha funcional.
+- `Native app` run `52624929541` passou em `cargo fmt --check (native)` e ainda estava em `cargo test (native)` quando este ajuste foi preparado.
+- As duas linhas foram alinhadas à saída exata do formatador; a nova execução é a referência para validar o protótipo.
+
+---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.

@@ -128,7 +128,11 @@ impl LoopPlayer {
 
 impl FrameSource for LoopPlayer {
     fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>> {
-        if slot == 0 { Some(self.mpv.clone()) } else { None }
+        if slot == 0 {
+            Some(self.mpv.clone())
+        } else {
+            None
+        }
     }
 
     fn active_slot(&self) -> usize {

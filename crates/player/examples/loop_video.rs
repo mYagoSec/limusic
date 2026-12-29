@@ -25,9 +25,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         )
     })?;
     let seconds = args.next().map(|value| value.parse::<u64>()).transpose()?.unwrap_or(3600);
-    let deadline = Instant::now()
-        .checked_add(Duration::from_secs(seconds))
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "duration is too large"))?;
+    let deadline = Instant::now().checked_add(Duration::from_secs(seconds)).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "duration is too large")
+    })?;
 
     let player = LoopPlayer::new()?;
     let frames_seen = Arc::new(AtomicU64::new(0));
