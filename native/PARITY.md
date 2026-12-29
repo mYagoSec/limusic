@@ -56,29 +56,28 @@ plays and stays stable (2026-12-22); reports from both are still the most useful
 
 ## Fork overlay (mYagoSec)
 
-This section describes fork-specific differences from the upstream parity list above. A source
-change is not a runtime test; items below remain unchecked until tested on the stated platform.
+This fork's supported product target is **Windows 10/11 x64 only**. The sole distributable is the
+NSIS Setup executable. The upstream cross-platform parity list above is historical context, not a
+promise that this fork ships Linux or macOS builds.
 
 - [x] **Source isolation:** this fork uses a separate data/config identifier, single-instance
-  names, notification identity, autostart entry, app/desktop ID and `limusic-myagosec://` scheme.
-  Automatic reads of the upstream Tauri WebView profile require
-  `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`. Static code and packaging files were reviewed; no
-  installer has been executed yet.
-- [x] **No upstream takeover:** the Windows classic-app uninstall/shortcut takeover code and its
-  CI test were removed. The fork must never uninstall or rewrite an upstream installation.
+  names, notification identity, autostart entry and `limusic-myagosec://` scheme. Automatic reads
+  of the upstream Tauri WebView profile require `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`.
+- [x] **No upstream takeover:** the Windows classic-app uninstall/shortcut takeover code and its CI
+  test were removed. The fork must never uninstall or rewrite an upstream installation.
 - [x] **Updater fail-closed:** no upstream manifest or public key is shipped; update checks and
   controls stay disabled until this fork has its own signed release channel.
-- [ ] **Windows:** install/uninstall the fork beside upstream; verify profile isolation, protocol
-  registration, autostart and that uninstall leaves the original app untouched.
-- [ ] **macOS:** install the separate bundle beside upstream; verify profile isolation, URL scheme,
-  autostart and uninstall behavior.
-- [ ] **Linux:** install AppImage and `.deb`/`.rpm` beside upstream; verify package coexistence,
-  desktop entry, icon, protocol and autostart.
-- [ ] **All systems:** verify Listen Together links open `limusic-myagosec://`. The upstream
-  `limusic.app` invite page is not fork-owned; its handoff to the new scheme remains a distribution
-  prerequisite.
-- [ ] **CI/build:** GitHub Actions has not produced a run for this working branch yet. Rust tests,
-  NSIS compilation and package scripts still need actual execution.
+- [ ] **Windows Setup:** build and execute the NSIS installer; verify side-by-side installation,
+  profile isolation, protocol registration, autostart, upgrade and uninstall without changing the
+  upstream application.
+- [ ] **Windows runtime:** start on Windows 10/11 x64, sign in, play audio/video, seek, test media
+  keys, tray, notifications and long-session stability.
+- [ ] **Windows baseline:** measure startup, CPU, RAM, GPU and frame time against the upstream
+  native app on the reference machine.
+- [ ] **CI/build:** Windows formatting, tests, native compilation, import-table validation and
+  Setup packaging must pass on the current work branch. No macOS/Linux build is required.
+- [ ] **Listen Together:** invites still use the upstream `limusic.app` landing page; do not
+  distribute invites until a fork-owned HTTPS landing page is available.
 
 ## Foundation and shell
 

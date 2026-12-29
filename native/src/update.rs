@@ -192,10 +192,7 @@ fn native_notes(list: &serde_json::Value) -> Vec<Notes> {
 }
 
 fn user_agent() -> String {
-    format!(
-        "LiMusicFork/{} (https://github.com/mYagoSec/limusic)",
-        env!("CARGO_PKG_VERSION")
-    )
+    format!("LiMusicFork/{} (https://github.com/mYagoSec/limusic)", env!("CARGO_PKG_VERSION"))
 }
 
 /// Checks only a manifest configured by this fork's own release build.
@@ -760,10 +757,7 @@ mod tests {
     fn signatures_are_checked() {
         assert_eq!(verify(PAYLOAD, TEST_SIG, TEST_KEY), Ok(()));
         assert!(verify(b"limusic update tesT", TEST_SIG, TEST_KEY).is_err(), "changed bytes");
-        assert!(
-            verify(PAYLOAD, TEST_SIG, "not a valid minisign key").is_err(),
-            "another key"
-        );
+        assert!(verify(PAYLOAD, TEST_SIG, "not a valid minisign key").is_err(), "another key");
         assert!(verify(PAYLOAD, "not base64", TEST_KEY).is_err());
         // The test key parses; production keys are supplied only by the fork's release configuration.
         assert!(base64::engine::general_purpose::STANDARD.decode(TEST_KEY).is_ok());
@@ -775,7 +769,6 @@ mod tests {
         assert!(!updater_configured("", "public-key"));
         assert!(updater_configured("https://example.test/latest.json", "public-key"));
     }
-
 
     #[test]
     fn picks_only_a_newer_build_for_this_system() {

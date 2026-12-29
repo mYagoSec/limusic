@@ -21,33 +21,21 @@ Windows and macOS help most: nobody on the project develops there.
 
 ### Releases
 
-No release has been published yet for this fork. When its first tested build is ready, it will
-appear on the [mYagoSec/limusic releases page](https://github.com/mYagoSec/limusic/releases).
-Do not install upstream release binaries into this fork. The inherited network updater is
-intentionally disabled until this fork has its own signed manifest, public key and release channel;
-for now, new versions must be downloaded and installed manually.
+The fork targets **Windows 10/11 x64 only**. Its only distributable is the NSIS installer
+`limusic-native-setup.exe`. No macOS/Linux installers or portable ZIP packages are part of this
+project's release scope. Automatic updates stay disabled until the fork has its own signed
+manifest, public key and release channel.
 
-| System | What to do |
-|---|---|
-| Windows 10 or 11 (x64) | The fork will use its own per-user setup and Start menu entry. Install manually from a fork release when one is published; the upstream app is left installed and untouched. |
-| macOS 15 or later (Apple Silicon) | The fork bundle is `Limusic-mYagoSec.app`. Install manually from a fork release when one is published. It is not signed with an Apple certificate, so the first start needs `xattr -dr com.apple.quarantine "/Applications/Limusic-mYagoSec.app"`. |
-| Linux (x86_64, glibc 2.39 or newer) | The AppImage needs libmpv 2 and WebKitGTK 4.1 (for the sign-in window); without libmpv it explains which package to install. The fork's `.deb` and `.rpm` use a separate package name and can be installed beside the upstream app. Updates are manual for now. |
+No validated Windows Setup release has been published yet.
 
 ### Test builds
 
-Every push to `dev` builds the same installers for Linux, Windows and macOS. Open
-[Actions, "Native app"](https://github.com/mYagoSec/limusic/actions/workflows/native.yml), or
-["Native app (macOS)"](https://github.com/mYagoSec/limusic/actions/workflows/native-macos.yml) for
-a Mac, pick the newest green run, and download your system's file under Artifacts (you need to be
-signed in to GitHub): `limusic-native-windows-setup`, `limusic-native-macos` (the .dmg),
-`limusic-native-linux` (the AppImage), `limusic-native-linux-deb` or `limusic-native-linux-rpm`. Pull
-requests get their own builds the same way.
-
-These are test builds of changes before a release. An Actions artifact comes as a zip around the
-file: unzip it first, then install it (the AppImage needs `chmod +x` again because the zip drops
-it). Automatic updates are disabled in the fork, so install newer artifacts manually. GitHub
-Actions has not yet produced a validated fork build; do not treat an artifact as ready until its
-checks have passed.
+Every update to this pull request builds and tests the Windows x64 native application, then
+creates the NSIS Setup executable. The workflow is
+[Windows app (Setup)](https://github.com/mYagoSec/limusic/actions/workflows/native.yml). Treat the
+Setup as a test build until the Windows install, startup, playback and uninstall checks have passed.
+The GitHub Actions artifact is only transport; the installer itself is the standalone
+`limusic-native-setup.exe`.
 
 ### Before you run it
 
@@ -61,9 +49,6 @@ checks have passed.
   copied. Windows WebView2 profile import is not supported by the inherited reader.
 - Only one instance of this fork is intended to run at a time. A separate upstream LiMusic process
   uses a different single-instance identity.
-- **For a throwaway Linux test profile**, set a separate data root:
-  `XDG_DATA_HOME=$HOME/limusic-myagosec-test LIMUSIC_MULTI=1 ./limusic-native`. This is useful
-  for testing without touching the fork's normal profile.
 
 ## What to test
 
@@ -92,86 +77,27 @@ The log can contain your account name and what you played, so read it before pos
 
 ## Build it yourself
 
-You need Rust (stable, through [rustup](https://rustup.rs)) and git. The first build takes a while
-(about 30 minutes and 7 GB): V8 and GPUI are big.
+The supported target is Windows 10/11 x64. You need Rust (stable, MSVC) and Visual Studio Build
+Tools with **Desktop development with C++**.
 
-```bash
-git clone https://github.com/mYagoSec/limusic.git
-cd limusic
-git switch dev
+From the repository root in PowerShell, fetch libmpv and set its import-library path:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\libmpv-windows.ps1
+$env:RUSTFLAGS = "-L native=$PWD\.libmpv"
 ```
 
-Build the sign-in helper from the repo root, then run the app from `native/`. Both land in the same
-`target/` folder, which is where the app looks for the helper:
+Build and run:
 
-```bash
+```powershell
 cargo build -p limusic-login
-cd native && cargo run
+Copy-Item .libmpv\libmpv-2.dll target\debug\
+cd native
+cargo run
 ```
-
-`cargo run` builds the app's own code with light optimisation and every dependency fully optimised
-(GPUI unoptimised is too slow to judge). For timings and resource numbers, use
-`cargo build --release -p limusic-login` and `cargo run --release` instead.
-
-### Linux
-
-Arch and derivatives:
-
-```bash
-sudo pacman -S --needed rustup base-devel mpv webkit2gtk-4.1 libxkbcommon wayland fontconfig freetype2 openssl
-```
-
-Ubuntu 24.04, Debian 13 and derivatives:
-
-```bash
-sudo apt install build-essential libmpv-dev libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-dev \
-  libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libdbus-1-dev
-```
-
-Fedora (`mpv-devel` comes from RPM Fusion):
-
-```bash
-sudo dnf install gcc mpv-devel webkit2gtk4.1-devel libxkbcommon-devel libxkbcommon-x11-devel \
-  wayland-devel fontconfig-devel freetype-devel openssl-devel dbus-devel
-```
-
-The Vulkan driver for your GPU must be installed (Mesa's on Intel and AMD).
-
-### Windows
-
-1. Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
-   with "Desktop development with C++", and Rust with the MSVC toolchain (rustup's default there).
-2. From the repo root in PowerShell, fetch libmpv and make its import library (it downloads the
-   pinned build the releases use and checks its hash):
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File native\libmpv-windows.ps1
-   $env:RUSTFLAGS = "-L native=$PWD\.libmpv"
-   ```
-
-3. Build, put `libmpv-2.dll` next to the app, run:
-
-   ```powershell
-   cargo build -p limusic-login
-   Copy-Item .libmpv\libmpv-2.dll target\debug\
-   cd native
-   cargo run
-   ```
 
 Set `RUSTFLAGS` again in every new terminal: without it the link fails, and a different value
 rebuilds everything.
-
-### macOS (Apple Silicon)
-
-1. Install Xcode (the full app, for the Metal shader compiler) and [Homebrew](https://brew.sh).
-2. `brew install mpv`
-3. Build and run:
-
-   ```bash
-   export LIBRARY_PATH="$(brew --prefix)/lib"
-   cargo build -p limusic-login
-   cd native && cargo run
-   ```
 
 ### Useful switches
 
@@ -207,7 +133,7 @@ Rules that hold for every change:
 - Go easy on YouTube while testing: a handful of plays, no scripts looping over many videos. If
   YouTube answers "Sign in to confirm you're not a bot", stop; that flag sits on your IP.
 - `cargo fmt` and `cargo test`, run inside `native/`, pass before you push. CI runs both, plus
-  the three builds.
+  the Windows x64 Setup build.
 - Pull requests that bundle several unrelated changes, or that were generated and never run, are
   closed. Using an AI tool is fine; [AGENTS.md](AGENTS.md) is written for it.
 
@@ -228,5 +154,5 @@ New feature ideas go to [this fork's Discussions](https://github.com/mYagoSec/li
 | `assets/` | Fonts (OFL, licences beside them), HugeIcons exported to SVG (MIT, `LICENSE-HugeIcons.md`), and the translation services' logos (`logos/` and `icons/*Logo.svg`, from Simple Icons, CC0, and Wikimedia Commons, public domain; the marks belong to their makers) |
 | `fonts.py`, `icons.mjs` | Regenerate the fonts and icons from their npm packages (`package.json`, needs Node and pnpm) |
 | `libmpv-windows.ps1` | Fetches libmpv for a Windows build |
-| `packaging/` | The installers (D87): the AppImage and .deb/.rpm scripts (D129), the Windows setup (NSIS) and the macOS bundle scripts, run by `native.yml` and `native-macos.yml` |
+| `packaging/` | The installers (D87): the Windows NSIS Setup installer, built by `native.yml` |
 | `build.rs` | Puts the icon into the Windows exe |

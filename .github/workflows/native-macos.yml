@@ -6,12 +6,8 @@ name: Native app (macOS)
 # turns up. A run can only be re-run once all of it has finished, so inside native.yml that waited
 # for Windows too.
 
+# Retained as inherited reference only; fork product builds are Windows x64 Setup.exe.
 on:
-  push:
-    branches: [dev, "work/**"]
-  pull_request:
-    branches: [dev]
-  workflow_dispatch:
   workflow_call:
 
 # Like native.yml's group, under another name: native-release.yml can call both in one run.

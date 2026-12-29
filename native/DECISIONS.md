@@ -3921,15 +3921,16 @@ explicit import is enabled; Windows WebView2 LevelDB is not read by the existing
 Document its purpose and that it does not migrate accounts, credentials or the database. A future
 first-run migration UI must be explicit and preserve the old profile untouched.
 
-### F15. The macOS single-instance socket is private and per-user (2026-12-29, mYagoSec fork)
+### F16. This fork ships only a Windows x64 Setup installer (2026-12-29, mYagoSec fork)
 
-**Decision:** keep the single-instance Unix socket below the current user's temporary directory,
-inside `limusic-myagosec-<UID>`, with directory permissions `0700`. Do not use a fixed socket
-pathname directly below shared `/tmp`.
+**Decision:** the supported product target for this fork is Windows 10/11 x64. The distributable is
+the NSIS Setup executable. Do not build or publish macOS/Linux application packages, portable ZIP
+archives, AppImages, Debian packages or RPMs for this fork.
 
-**Why:** a machine-wide path makes separate macOS login sessions contend for the same instance
-guard and exposes the socket in a shared temporary namespace. The user-scoped directory separates
-instances and prevents other local users from connecting through the directory.
+**Why:** the project owner's scope is explicitly the Windows desktop executable and installer. Other
+platforms add build, packaging and validation work without serving the intended product.
 
-**Binds:** any future macOS single-instance transport must preserve per-user isolation and private
-filesystem permissions. Changes require a macOS-specific test and a two-user side-by-side check.
+**Binds:** CI for this fork must compile and test the Windows native app and produce its Setup.exe.
+Do not ask the owner to run macOS or Linux workflows. When a test artifact is needed, extract the
+Setup.exe before presenting it; do not deliver GitHub's ZIP wrapper or a portable ZIP. Windows
+installation, update, profile isolation and uninstall remain the required platform validations.

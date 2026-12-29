@@ -1,31 +1,14 @@
 name: Native app
-
-# The app (native/), built, tested and packed on pushes to dev/work branches and pull requests into dev.
-# Not a release: nothing here signs, publishes or touches a latest.json. native-release.yml calls
-# this same build for the releases (D86) and does the signing and publishing in a job of its own.
-# checks.yml tests the engine beside it.
+# Windows-only fork pipeline: test and compile the native app on Windows x64, then produce the
+# NSIS Setup.exe. No Linux or macOS application builds or portable archives are produced here.
+# The NSIS packaging stage uses Ubuntu only as a build host for makensis; its output is Windows Setup.
 #
-# Linux and Windows. macOS has a run of its own, native-macos.yml, because GitHub often has no Mac
-# to give (D135): what is said below holds for it too.
+# The workflow runs on pushes to work branches and PRs into dev. It never publishes a release.
+# The Windows test/build job also packages the runtime DLLs that a clean Windows installation needs.
+# The native README documents the only supported target and its Setup installer.
 #
-# Each leg runs rustfmt or the tests, then builds limusic-native and limusic-login in release and
-# packs them the way a release ships (D87): an AppImage (plus a .deb and an .rpm, D129), a Windows
-# setup, a macOS .dmg (plus the .app.tar.gz the updater takes). So every push proves the packaging,
-# and testers on Windows and macOS (where nobody on the project can build) can try a push or a pull
-# request. README.md in
-# native/ tells them how to run each one. The scripts are in native/packaging/.
-#
-# Release, not dev: testers read memory and CPU off it. `cargo test --release` shares the compiled dependencies with the build after it, so the tests cost little extra.
-#
-# Every native step runs inside native/: cargo reads native/.cargo/config.toml (target-dir ../target)
-# only from there. From the repo root it builds into native/target/ instead, away from
-# limusic-login, which the app looks for beside itself.
-#
-# Separate jobs, not a matrix, so a Windows failure never cancels the Linux result.
-#
-# The actions are pinned by commit, here and in native-macos.yml: what they build is what
-# native-release.yml signs, and installed copies take it by themselves. A tag can be moved.
-
+# Release, not dev: cargo test --release shares compiled dependencies with the build after it, so
+# tests cost little extra.
 on:
   push:
     branches: [dev, "work/**"]
@@ -44,105 +27,6 @@ permissions:
   contents: read
 
 jobs:
-  linux:
-    # 24.04 for libmpv 2 (22.04 ships libmpv 1, which the libmpv2 crate cannot use). Its glibc,
-    # 2.39, is the floor for the Linux test build.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          components: rustfmt
-
-      # native/ is its own workspace building into the repo's target/ (native/.cargo/config.toml).
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: |
-            . -> target
-            native -> ../target
-
-      # GPUI's half: xkbcommon, wayland, fontconfig, freetype. limusic-login's half: WebKitGTK and
-      # GTK. The engine's: libmpv, dbus, openssl. The packages': dpkg-dev and rpm. Retried like
-      # checks.yml: Ubuntu's mirrors answer 503 for minutes at a time.
-      - name: Build deps
-        run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends \
-              libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev libdbus-1-dev libmpv-dev \
-              libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev \
-              squashfs-tools dpkg-dev rpm \
-              && exit 0
-            [ "$attempt" = 3 ] && exit 1
-            echo "::warning::apt failed on attempt $attempt, retrying in 60 s"
-            sleep 60
-          done
-
-      # checks.yml's rustfmt job does not reach native/: it is a separate workspace.
-      - name: cargo fmt --check (native)
-        working-directory: native
-        run: cargo fmt --check
-
-      # Last.fm's keys, baked the way the release workflows bake them (crates/core/build.rs reads
-      # this file). Empty on a pull request from a fork: that build has no Last.fm, as a dev build.
-      - name: Last.fm keys
-        shell: bash
-        env:
-          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-        run: |
-          if [ -n "$LASTFM_API_KEY" ] && [ -n "$LASTFM_API_SECRET" ]; then
-            printf 'LIMUSIC_LASTFM_API_KEY=%s\nLIMUSIC_LASTFM_API_SECRET=%s\n' \
-              "$LASTFM_API_KEY" "$LASTFM_API_SECRET" > crates/core/lastfm.keys
-          fi
-
-      - name: Player-cipher registry
-        shell: bash
-        run: ./scripts/bake-cipher.sh
-
-      - name: cargo test (native)
-        working-directory: native
-        run: cargo test --release
-
-      - name: Build limusic-login
-        run: cargo build --release -p limusic-login
-
-      - name: Build limusic-native
-        working-directory: native
-        run: cargo build --release
-
-      # The artifact's zip drops the executable bit: testers chmod +x it, as with any AppImage.
-      - name: AppImage
-        run: native/packaging/linux/appimage.sh target/release limusic-native-x86_64.AppImage
-
-      # Through the image's AppRun, as the classic app tests a download (D119): it must print the
-      # version. Extracted, as runners have no FUSE.
-      - name: AppImage self-check
-        run: APPIMAGE_EXTRACT_AND_RUN=1 ./limusic-native-x86_64.AppImage --self-check
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: limusic-native-linux
-          path: limusic-native-x86_64.AppImage
-          retention-days: 14
-
-      # The same two binaries, installed by the system's package manager with what they load (D129).
-      - name: .deb and .rpm
-        run: native/packaging/linux/packages.sh target/release packages
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: limusic-native-linux-deb
-          path: packages/limusic-native-x86_64.deb
-          retention-days: 14
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: limusic-native-linux-rpm
-          path: packages/limusic-native-x86_64.rpm
-          retention-days: 14
-
   windows:
     runs-on: windows-latest
     timeout-minutes: 120
@@ -186,6 +70,10 @@ jobs:
       - name: Player-cipher registry
         shell: bash
         run: ./scripts/bake-cipher.sh
+
+      - name: cargo fmt --check (native)
+        working-directory: native
+        run: cargo fmt --check
 
       - name: cargo test (native)
         shell: pwsh

@@ -70,6 +70,15 @@ Nenhum efeito, vídeo, imagem ou material visual pode prejudicar áudio, busca, 
 
 ---
 
+### Plataforma e formato de distribuição (decisão do responsável)
+
+- **Somente Windows 10/11 x64.** Não planejar nem solicitar builds, testes, instaladores ou validações para macOS ou Linux.
+- **Único entregável: Setup NSIS `.exe`.** Não produzir nem entregar ZIP portátil, AppImage, `.deb` ou `.rpm`.
+- O GitHub pode armazenar artifacts em um contêiner ZIP interno; o assistente deve extraí-lo e entregar somente o executável Setup ao responsável.
+- O pipeline deve testar, compilar, validar DLLs e empacotar o Setup para Windows. Um runner Linux usado somente como ferramenta de empacotamento não é um produto Linux; preferir runner Windows quando viável.
+- O assistente deve iniciar verificações por commits significativos da PR quando a integração não oferecer dispatch. Não criar commits vazios ou artificiais apenas para iniciar CI.
+
+
 ## 3. Funcionalidades existentes que precisam ser preservadas
 
 A auditoria identificou no LiMusic original, entre outras:
@@ -431,23 +440,26 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 ---
 
-### 2026-12-29 — Socket de instância única do macOS isolado por usuário
+### 2026-12-29 — Escopo confirmado: Windows x64 e Setup.exe
 
-**Implementado**
-- Corrigido um risco restante de isolamento em `native/src/main.rs`: o socket macOS não usa mais um nome fixo diretamente em `/tmp`.
-- O novo caminho fica em `std::env::temp_dir()/limusic-myagosec-<UID>/single-instance.sock`; a pasta é criada e protegida com permissões `0700`.
-- Isso separa sessões de usuários diferentes no mesmo Mac e impede acesso ao socket por outros usuários locais.
-- Adicionado teste `macos_single_instance_directory_is_private_and_user_scoped`, condicionado a macOS, verificando diretório temporário, UID, nome e permissões.
-- Registrada a decisão permanente F15 em `native/DECISIONS.md`.
-- Commit de código: `74d62cc6b44d3c02359214b32edf356e29ac5f64`.
+**Decisão do responsável**
+- O fork é exclusivamente Windows 10/11 x64. O único entregável é o instalador NSIS Setup `.exe`.
+- Não solicitar nem executar validações de macOS/Linux; não gerar ZIP portátil, AppImage, `.deb` ou `.rpm`.
+- O GitHub pode armazenar artifacts em ZIP internamente; o assistente deve extrair e entregar somente o executável Setup.
+- O responsável iniciou manualmente a execução `Native app` (run `52526240190`). Na última consulta, o job Windows continuava em `cargo test (native)`; o job Linux falhou apenas em `cargo fmt --check` por formatação e não é um alvo de produto.
+- A alteração de socket macOS e a decisão F15 adicionadas na continuação anterior foram revertidas por estarem fora do escopo. Não gastar novas sessões com código ou builds macOS.
 
-**Validação**
-- Revisão estática realizada; `libc` já está presente em `native/Cargo.toml` para `cfg(unix)`.
-- O novo teste ainda não foi executado; não houve workflow de Actions e não há checkout de build local nesta sessão.
-- Não alegar `cargo fmt`, compilação, testes ou instalação macOS concluídos. Etapa 0 permanece aberta.
+**Ajuste de CI**
+- `.github/workflows/native.yml` foi limitado ao job Windows x64 + Setup NSIS. A verificação de formatação foi movida para o próprio job Windows.
+- `native-macos.yml` deixa de iniciar em pushes e PRs normais desta branch.
+- A validação relevante é: formatação, testes nativos Windows, build do app e helper, import-table check, Setup.exe, instalação lado a lado com upstream, execução/playback e uninstall seguro.
 
-**Próximo ponto**
-- Confirmar a compilação/teste macOS quando Actions voltar a executar; depois continuar as validações da Etapa 0 (Windows/macOS/Linux lado a lado e baseline), sem começar a Etapa 1 antes dos critérios obrigatórios.
+**Não feito / não alegar**
+- A execução Windows iniciada pelo responsável ainda não havia terminado na última consulta; não há Setup validado.
+- Não houve instalação ou execução real do instalador. Não mesclar PR sem autorização.
+
+**Regra operacional**
+- O assistente não deve pedir que o responsável clique manualmente em workflows quando puder iniciar a execução por um push legítimo de uma alteração de trabalho. Não criar commits vazios/artificiais. Solicitar ao responsável apenas testes locais ou decisões que dependam dele.
 
 ---
 
@@ -495,7 +507,9 @@ REGRAS DE PRODUTO INEGOCIÁVEIS
 - Não copiar bugs conhecidos de BitChord/LastWave.
 - Testar progressivamente, uma unidade coerente por vez, sem acumular regressões.
 
-Os identificadores técnicos atuais do fork são `com.myagosec.limusic` (perfil/config/instância/notifications) e `limusic-myagosec` (desktop ID e scheme). Preserve-os para manter isolamento, salvo decisão explícita em contrário. Eles não são o nome comercial final: enquanto o responsável não decidir a marca visível, mantenha o rótulo provisório `Limusic` e não invente uma reidentidade.
+O produto é exclusivo para Windows 10/11 x64. O único artefato entregável é o Setup NSIS `.exe`: não executar nem solicitar workflows de macOS/Linux e não criar ZIP portátil, AppImage, `.deb` ou `.rpm`. Se o GitHub Actions armazenar o Setup dentro de um contêiner ZIP, extraia-o e apresente apenas o executável Setup ao responsável. O assistente deve iniciar workflows por commits de trabalho significativos na branch da PR quando não houver uma ação de dispatch disponível; nunca criar commits vazios ou artificiais.
+
+Os identificadores técnicos atuais do fork são `com.myagosec.limusic` (perfil/config/instância/notificações) e `limusic-myagosec` (desktop ID e scheme). Preserve-os para manter isolamento, salvo decisão explícita em contrário. Eles não são o nome comercial final: enquanto o responsável não decidir a marca visível, mantenha o rótulo provisório `Limusic` e não invente uma reidentidade.
 
 Comece pela verificação do estado atual do repositório e do código. Só depois decida o que fazer. Não pergunte novamente algo que já esteja respondido no histórico ou no handoff. Seja honesto sobre limitações e não prometa trabalho em segundo plano.
 ```

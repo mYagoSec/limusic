@@ -4,7 +4,7 @@
 
 # Limusic
 
-**A native desktop YouTube Music client. Rust and GPUI, ad-free, no Electron.**
+**A native Windows 10/11 x64 YouTube Music client. Rust and GPUI, ad-free, no Electron.**
 
 <p align="center">
   <a href="https://github.com/mYagoSec/limusic/releases"><img alt="Fork releases" src="https://img.shields.io/github/downloads/mYagoSec/limusic/total?style=for-the-badge&label=FORK%20DOWNLOADS&color=a4c400"></a>
@@ -13,9 +13,7 @@
   <a href="https://github.com/mYagoSec/limusic/discussions"><img alt="GitHub Discussions" src="https://img.shields.io/badge/DISCUSSIONS-GitHub-181717?style=for-the-badge&logo=github&logoColor=white"></a>
   <a href="https://github.com/mYagoSec/limusic/issues"><img alt="Issues" src="https://img.shields.io/github/issues/mYagoSec/limusic?style=for-the-badge&label=ISSUES"></a>
   <br>
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logoColor=white">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=apple&logoColor=white">
+  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white">
 </p>
 
@@ -23,7 +21,7 @@
 > [SimoHypers/LiMusic](https://github.com/SimoHypers/limusic). It keeps the upstream project's
 > Rust/GPUI/libmpv foundation, but its code, releases, issue tracker, install identity and user
 > profile are maintained separately here. It is not an official upstream release or endorsement.
-> The fork is experimental and has not published a validated installer yet.
+> The fork targets Windows 10/11 x64 only. Its only planned distributable is the Setup.exe installer; it has not published a validated installer yet.
 
 **Limusic** talks directly to YouTube's internal API and plays audio through libmpv: no bundled
 browser runtime, no ads in the audio. It started as a desktop rebuild of the playback engine behind
@@ -102,9 +100,9 @@ The upstream project's Discord and donation channels are not channels for this f
 
 - Mini player and fullscreen theater mode
 - Tray icon, optional start on login
-- Media keys and now playing on every OS
+- Media keys and now playing on Windows
 - `Ctrl+K` to search, `Ctrl+H` for every shortcut
-- Separate fork installers; automatic updates remain disabled until the fork has its own signed release channel
+- Windows Setup.exe installer; automatic updates remain disabled until the fork has its own signed release channel
 
 </td>
 <td valign="top">

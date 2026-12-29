@@ -88,7 +88,9 @@ pub fn run(db: &Db, data_dir: &Path, fonts_dir: &Path) {
             // the fork imports its old WebView preferences only when the owner explicitly opts in.
             let allow_upstream = std::env::var("LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS").ok();
             if !upstream_import_enabled(allow_upstream.as_deref()) {
-                tracing::debug!("carry: upstream WebView import is disabled; keeping a clean fork profile");
+                tracing::debug!(
+                    "carry: upstream WebView import is disabled; keeping a clean fork profile"
+                );
                 return;
             }
             let legacy_data_dir = upstream_data_dir(data_dir);
@@ -96,7 +98,7 @@ pub fn run(db: &Db, data_dir: &Path, fonts_dir: &Path) {
                 Some(web) => web,
                 None => return,
             }
-        },
+        }
     };
     let mut plan = Plan::default();
     let fonts = if first { adopt_fonts(&web, fonts_dir, &mut plan) } else { HashMap::default() };
