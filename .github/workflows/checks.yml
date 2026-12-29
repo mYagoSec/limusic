@@ -21,6 +21,7 @@ on:
   push:
     branches: [master, dev, "work/**"]
   pull_request:
+  workflow_dispatch:
 
 # A second push to the same PR makes the earlier run irrelevant.
 concurrency:
