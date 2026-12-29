@@ -24,7 +24,7 @@ VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/native/Cargo.toml" | head
 [ -n "$VERSION" ] || { echo "::error::no version in native/Cargo.toml"; exit 1; }
 
 work="$(mktemp -d)"
-APP="$work/Limusic.app"
+APP="$work/Limusic-mYagoSec.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/limusic-native" "$BIN/limusic-login" "$APP/Contents/MacOS/"
 cp "$ROOT/assets/icons/icon.icns" "$APP/Contents/Resources/icon.icns"
@@ -113,16 +113,16 @@ done)"
 
 # The updater's archive, and the same bundle unpacked from it must still verify.
 TAR="$OUT/Limusic-Native.app.tar.gz"
-(cd "$work" && COPYFILE_DISABLE=1 tar -czf "$TAR" "Limusic.app")
+(cd "$work" && COPYFILE_DISABLE=1 tar -czf "$TAR" "Limusic-mYagoSec.app")
 mkdir "$work/roundtrip"
 tar -xzf "$TAR" -C "$work/roundtrip"
-codesign --verify --deep --strict "$work/roundtrip/Limusic.app"
+codesign --verify --deep --strict "$work/roundtrip/Limusic-mYagoSec.app"
 test -x "$work/roundtrip/Limusic.app/Contents/MacOS/limusic-native"
 
 # What testers download: the app beside a link to Applications.
 mkdir "$work/dmg"
-ditto "$APP" "$work/dmg/Limusic.app"
+ditto "$APP" "$work/dmg/Limusic-mYagoSec.app"
 ln -s /Applications "$work/dmg/Applications"
-hdiutil create -volname Limusic -srcfolder "$work/dmg" -ov -format UDZO "$OUT/Limusic-Native.dmg"
+hdiutil create -volname "Limusic (mYagoSec)" -srcfolder "$work/dmg" -ov -format UDZO "$OUT/Limusic-Native.dmg"
 rm -rf "$work"
 ls -l "$OUT"
