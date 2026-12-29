@@ -479,24 +479,44 @@ mod single_instance {
     use crate::front::Msg;
     use crate::handoff_args;
 
-    const SOCKET: &str = "/tmp/com_myagosec_limusic_si.sock";
+    const SOCKET_FILE: &str = "single-instance.sock";
+
+    /// Keep the socket inside a private per-user temporary directory. A fixed path in /tmp made
+    /// separate macOS user sessions contend for one another's instance guard and exposed the
+    /// socket name outside the user's profile.
+    fn socket_path() -> std::io::Result<std::path::PathBuf> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let uid = unsafe { libc::getuid() };
+        let dir = std::env::temp_dir().join(format!("limusic-myagosec-{uid}"));
+        std::fs::create_dir_all(&dir)?;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        Ok(dir.join(SOCKET_FILE))
+    }
 
     /// Another copy listens on the socket: it was told to show itself, and this one should exit.
     pub struct Taken;
 
     pub fn claim(tx: UnboundedSender<Msg>) -> Result<(), Taken> {
-        if let Ok(stream) = UnixStream::connect(SOCKET) {
+        let socket = match socket_path() {
+            Ok(path) => path,
+            Err(e) => {
+                eprintln!("single-instance guard unavailable: {e}");
+                return Ok(());
+            }
+        };
+        if let Ok(stream) = UnixStream::connect(&socket) {
             return Err(hand_off(stream));
         }
-        let listener = match UnixListener::bind(SOCKET) {
+        let listener = match UnixListener::bind(&socket) {
             Ok(listener) => listener,
             // The path is there: a copy that bound it a moment ago answers on it; a socket left by
             // a copy that quit or crashed does not, so take that one over.
-            Err(e) if e.kind() == ErrorKind::AddrInUse => match UnixStream::connect(SOCKET) {
+            Err(e) if e.kind() == ErrorKind::AddrInUse => match UnixStream::connect(&socket) {
                 Ok(stream) => return Err(hand_off(stream)),
                 Err(_) => {
-                    let _ = std::fs::remove_file(SOCKET);
-                    match UnixListener::bind(SOCKET) {
+                    let _ = std::fs::remove_file(&socket);
+                    match UnixListener::bind(&socket) {
                         Ok(listener) => listener,
                         Err(e) => {
                             eprintln!("single-instance guard unavailable: {e}");
@@ -536,6 +556,19 @@ mod single_instance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_single_instance_directory_is_private_and_user_scoped() {
+        use std::os::unix::fs::PermissionsExt;
+        let socket = single_instance::socket_path().unwrap();
+        let dir = socket.parent().unwrap();
+        let uid = unsafe { libc::getuid() };
+        assert!(dir.starts_with(std::env::temp_dir()));
+        assert_eq!(dir.file_name().unwrap().to_string_lossy(), format!("limusic-myagosec-{uid}"));
+        assert_eq!(std::fs::metadata(dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(socket.file_name().unwrap(), "single-instance.sock");
+    }
 
     #[test]
     fn data_and_config_directories_are_namespaced_to_this_fork() {
