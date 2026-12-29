@@ -693,10 +693,37 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 **Teste adicional de inicialização incluído neste commit**
 - `crates/player/src/loops.rs`: novo teste `initializes_as_a_muted_and_paused_instance` cria o MPV independente e lê as propriedades `pause` e `mute`, confirmando ambas ativas sem abrir mídia ou criar contexto de renderização.
-- Esse teste ainda precisa passar na próxima execução de `Checks` e `Native app`; o resultado verde do commit `f8e3a5a` não o cobre.
+- Esse teste passou em `cargo test --all` do commit `24548aa7d5ceff74c6a923c279d6119ab9c062b6` (`Checks` run `52632051065`): criação de MPV independente e leitura de `pause=true` e `mute=true`, sem abrir mídia ou criar contexto de renderização.
 
 **Próximo ponto**
 - Validar esse smoke test na CI; em seguida preparar a execução local com MP4 e a matriz V1 (GL/software × hwdec on/off). Não escolher backend com base no runner virtual do GitHub.
+
+---
+
+### 2026-12-29 — Smoke test MPV, Windows Setup e pipeline completa aprovados
+
+**Resultado do commit de software `24548aa7d5ceff74c6a923c279d6119ab9c062b6`**
+- `Checks` run `52632051065`: sucesso completo. `cargo fmt --all --check`, scripts, `cargo test --all` (inclui `initializes_as_a_muted_and_paused_instance`), `cargo check -p player --examples` e `cargo clippy` passaram.
+- `Native app` run `52632051074`: sucesso completo nos três jobs:
+  - `windows` job `162872621586`: formatação nativa, `cargo test (native)`, `cargo test (karaoke)`, build de `limusic-login`, build de `limusic-native`, import table check, package e upload passaram.
+  - `windows-setup` job `162888902253`: NSIS instalou e gerou o Setup; upload do artefato passou.
+  - `windows-installer-smoke` job `162889983089`: log confirmou instalação silenciosa, self-check e desinstalação. Linha final: `PASS: Windows Setup installs and self-checks; uninstall removes only fork registrations and preserves upstream canaries and user data.`
+- Artefato runtime `limusic-native-windows`: ID `18193636823`, 108.415.605 bytes, SHA-256 `0fee47dab4bb8fd3b5172ac29b2b64ac46eca69279c60729a0f924d226e5ba03`, expira em `2027-01-12T23:28:10Z`.
+- Artefato Setup `limusic-native-windows-setup`: ID `18192553451`, 75.661.122 bytes, SHA-256 `e3c430c4c0d1f0b2b35d0aa8244cbd14c17e0cc102fd9b393c81eeb2b917f046`, expira em `2027-01-12T23:30:28Z`.
+- Os artefatos são temporários do GitHub Actions, não Releases e não assinados Authenticode.
+- O PR #1 permanece aberto em draft, head `24548aa...`, sem merge.
+
+**O que esse marco valida**
+- O `LoopPlayer` cria uma instância libmpv independente e silenciosa no Windows; o teste confirma propriedades `pause` e `mute`.
+- O exemplo `loop_video` compila; o binário nativo do app também compila e o Setup passa no smoke de instalação/desinstalação.
+
+**O que permanece pendente**
+- Nenhum MP4 local foi carregado neste CI; não validar V2 nem reprodução sem salto/quadro preto.
+- Nenhuma matriz V1 foi medida: OpenGL/software × hwdec on/off precisa ser executada no Windows físico do responsável, com CPU, memória, GPU e FPS registrados.
+- Ainda falta regressão manual de vídeo musical, crossfade e teatro após a abstração `FrameSource`; o smoke do instalador não substitui esses testes.
+
+**Próxima etapa**
+- Tornar os modos de renderização/decodificação selecionáveis no exemplo para executar V1 de forma repetível. Depois, executar o MP4 local em loop e validar V2 no Windows físico.
 
 ---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)

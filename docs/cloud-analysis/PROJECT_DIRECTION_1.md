@@ -401,7 +401,7 @@ Cada chave precisa de: texto em `locales/en.json`, tradução em `pt_BR.json`, e
 
 - [x] Testes da sequência do `Scrobbler` **antes** de tocar no player.
 - [ ] Generalizar a origem dos quadros sem mudar o clipe musical. (Implementado e validado por CI; ainda falta regressão manual de vídeo musical, crossfade e teatro no Windows.)
-- [ ] `LoopPlayer` tocando arquivo local, em exemplo isolado. (API e exemplo compilados; smoke de inicialização MPV adicionado, pendente CI; MP4 real ainda não executado.)
+- [ ] `LoopPlayer` tocando arquivo local, em exemplo isolado. (API e exemplo compilados; smoke de inicialização MPV aprovado na CI do Windows; MP4 real ainda não executado.)
 - [ ] **V1 e V2:** medir as quatro combinações e escolher.
 - [ ] `ClipView` e `ClipArbiter`.
 - [ ] Modelos, correspondência, `Outcome`, pausa por provedor, tabelas, arquivos.

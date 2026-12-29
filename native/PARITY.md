@@ -78,10 +78,11 @@ promise that this fork ships Linux or macOS builds.
   soak or CPU/RAM/GPU baseline has been measured.
 - [ ] **Windows baseline:** measure startup, CPU, RAM, GPU and frame time against the upstream
   native app on the reference machine.
-- [x] **CI/build:** Windows formatting, workspace/app tests, example compilation, clippy, native
-  compilation, import-table validation, NSIS Setup and installer smoke passed on commit
-  `f8e3a5aabb931617c4e60f353ddb57620daa005e`: Checks run `52625293955`; Native app run
-  `52625293952` (jobs `windows`, `windows-setup`, `windows-installer-smoke`). No macOS/Linux build.
+- [x] **CI/build:** Windows formatting, workspace/app tests (including silent LoopPlayer MPV
+  initialization), example compilation, clippy, native compilation, import-table validation, NSIS
+  Setup and installer smoke passed on commit `24548aa7d5ceff74c6a923c279d6119ab9c062b6`: Checks
+  run `52632051065`; Native app run `52632051074` (jobs `windows`, `windows-setup`,
+  `windows-installer-smoke`). No macOS/Linux build.
 - [ ] **Listen Together:** invites still use the upstream `limusic.app` landing page; do not
   distribute invites until a fork-owned HTTPS landing page is available.
 
