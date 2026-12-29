@@ -55,6 +55,10 @@ checks have passed.
   and open; the two applications do not share accounts, library, history or settings.
 - Only one instance of this fork is intended to run at a time. A separate upstream LiMusic process
   uses a different single-instance identity.
+- The fork does **not** import the upstream profile automatically. Its one-time, non-destructive
+  import of supported settings, saved library items, pins, shortcuts and recent searches is opt-in:
+  set `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1` for the first launch only. This reads the old
+  Tauri WebView preferences on Linux/macOS; it does not copy accounts, credentials or the database.
 - **For a throwaway Linux test profile**, set a separate data root:
   `XDG_DATA_HOME=$HOME/limusic-myagosec-test LIMUSIC_MULTI=1 ./limusic-native`. This is useful
   for testing without touching the fork's normal profile.
