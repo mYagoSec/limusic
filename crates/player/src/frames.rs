@@ -68,7 +68,11 @@ pub(crate) trait FrameSource: Send + Sync + 'static {
 
 impl FrameSource for Decks {
     fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>> {
-        if slot < 2 { Decks::mpv(self, slot).cloned() } else { None }
+        if slot < 2 {
+            Decks::mpv(self, slot).cloned()
+        } else {
+            None
+        }
     }
 
     fn active_slot(&self) -> usize {
@@ -364,8 +368,8 @@ impl Out {
                 sys::mpv_render_context_create(&mut ctx, mpv.ctx.as_ptr(), params.as_mut_ptr())
             };
             if err < 0 && self.gl.is_some() {
-                // A context too old for mpv (a generic Windows GL 1.1, say): software for both
-                // decks, the GL ones freed first while their context is still current.
+                // A context too old for mpv (a generic Windows GL 1.1, say): switch all source
+                // slots to software, dropping their GL contexts before the GL context itself.
                 let error = sys::mpv_error_str(err);
                 tracing::warn!(slot, error, "video frames: mpv refused GL, rendering in software");
                 self.ctx = [None, None];
