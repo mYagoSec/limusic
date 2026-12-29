@@ -53,16 +53,14 @@ checks have passed.
 
 - **The fork has its own profile and configuration.** The upstream LiMusic app can remain installed
   and open; the two applications do not share accounts, library, history or settings.
-- Importing supported old Tauri preferences and personal UI data (saved items, pins, shortcuts and
+- **The fork does not import the upstream profile automatically.** Its one-time, non-destructive
+  import of supported old Tauri preferences and personal UI data (saved items, pins, shortcuts and
   recent searches) is disabled by default. To opt in for the first launch only, set
-  `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`. The old profile is read-only; credentials and accounts
-  are not copied. Windows WebView2 profile import is not supported by the inherited reader.
+  `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`. This reads the old Tauri WebView preferences on
+  Linux/macOS; the old profile is read-only, and no accounts, credentials or SQLite database are
+  copied. Windows WebView2 profile import is not supported by the inherited reader.
 - Only one instance of this fork is intended to run at a time. A separate upstream LiMusic process
   uses a different single-instance identity.
-- The fork does **not** import the upstream profile automatically. Its one-time, non-destructive
-  import of supported settings, saved library items, pins, shortcuts and recent searches is opt-in:
-  set `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1` for the first launch only. This reads the old
-  Tauri WebView preferences on Linux/macOS; it does not copy accounts, credentials or the database.
 - **For a throwaway Linux test profile**, set a separate data root:
   `XDG_DATA_HOME=$HOME/limusic-myagosec-test LIMUSIC_MULTI=1 ./limusic-native`. This is useful
   for testing without touching the fork's normal profile.

@@ -401,6 +401,36 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 **Próximo passo**
 - Validar compilação e testes no Actions ou num clone local. Depois testar perfil side-by-side em Windows e Linux/macOS; manter a migração desativada como padrão.
 
+### 2026-12-29 — Auditoria estática pós-isolamento da Etapa 0
+
+**Estado remoto confirmado antes deste registro**
+- Branch `work/continuity-handoff`, HEAD `318e23164d7b01807a7e93ba9f729c514a01463d`.
+- Comparação com `dev`: 55 commits à frente, 0 atrás; 29 arquivos alterados.
+- PR #1 continua aberto, em draft, base `dev`, sem merge.
+- O status do commit não publica checks e a consulta de execuções por `push` retornou zero runs. Não foi possível acionar `workflow_dispatch` pelo conector GitHub disponível nesta sessão.
+
+**Revisão retomada**
+- Reabertos `native/AGENTS.md`, `native/README.md`, `native/PARITY.md`, `native/SCREENS.md`, `native/DECISIONS.md` e `docs/cloud-analysis/PROJECT_DIRECTION_1.md`; o código foi conferido contra as decisões e os critérios, sem confiar apenas neste log.
+- `native/src/main.rs`: perfil e configuração são namespaced por `com.myagosec.limusic`; criação das pastas e permissões Unix 0700; Last.fm inicializa usando o diretório de configuração do fork.
+- `native/src/ui/carry.rs`: o caminho do perfil Tauri antigo só é consultado quando `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS` vale exatamente `1`; backup de preferências já restaurado no DB do fork continua permitido; não copia contas, credenciais ou o SQLite upstream; o leitor herdado não oferece importação WebView2 no Windows.
+- `native/src/update.rs` e `native/src/ui/updates.rs`: o updater só é habilitado quando manifesto e chave do fork existem no build; sem ambos, a inicialização não agenda verificações. Já existe teste unitário para a regra fail-closed e para as quatro combinações de configuração.
+- Empacotadores Windows, macOS e Linux foram reabertos: nomes/pastas/IDs e protocolo do fork são distintos; o desinstalador NSIS só apaga seu próprio handler quando ele ainda aponta para o executável do fork. A análise continua estática.
+- `crates/core/src/listentogether/invite.rs` ainda monta links HTTPS em `limusic.app`, domínio/landing page upstream. O parser aceita o esquema antigo quando o usuário cola o link, mas o fork registra somente `limusic-myagosec://`. A funcionalidade de convite distribuída permanece bloqueada até existir landing page/domínio controlado pelo fork.
+
+**Pequena correção documental**
+- `native/README.md` repetia duas vezes a explicação da importação opt-in. O texto foi consolidado em uma única instrução, explicitando que o DB SQLite upstream também não é copiado.
+
+**Não feito / não alegar**
+- Nenhum comando `cargo fmt`, `cargo test`, build, empacotamento ou execução do app foi rodado. Nenhum teste de instalação lado a lado nem baseline foi realizado.
+- Não considerar a Etapa 0 concluída; não começar LoopPlayer/Etapa 1.
+- Não mesclar o PR sem aprovação explícita.
+
+**Próximo ponto**
+- Usar o push deste commit como nova verificação de que os workflows configurados para `work/**` realmente iniciam. Consultar os runs do novo HEAD; se continuarem ausentes, o bloqueio é a ativação/permissão de Actions no repositório e precisa de intervenção pela interface do GitHub ou execução local.
+- Se houver runs, examinar cada job/log e corrigir falhas concretas antes de qualquer avanço para a Etapa 1.
+
+---
+
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
