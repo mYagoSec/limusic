@@ -270,9 +270,10 @@ Na inspeção de 2026-12-29:
 - Linux: pacote `limusic-myagosec`, libdir `/usr/lib/limusic-myagosec`, comando `limusic-myagosec`, desktop ID/ícone/WM class `limusic-myagosec`, URI scheme `limusic-myagosec`. Não há `Conflicts`, `Replaces` ou `Obsoletes` sobre o pacote upstream. AppImage usa seu próprio `.desktop` e `.DirIcon` com o novo ID.
 - `native/src/ui/settings/about.rs`: remove links ao Discord e Ko-fi do mantenedor upstream; o bug report aponta para `mYagoSec/limusic/issues`.
 - `README.md` e `native/README.md`: downloads/issues/discussions apontam para o fork; documentam o perfil separado, ausência de release validado e atualizações manuais enquanto o updater estiver fechado. O README da raiz identifica os serviços ainda upstream (como Limusic Lyrics).
+- O empacotador Linux usa um nome de mantenedor sem fingir um endereço de e-mail; o asset referenciado para o badge opcional do Discord foi confirmado no repositório.
 - `native/PARITY.md`: adiciona overlay para as validações do fork, mantendo instalação side-by-side, protocol, autostart e execução como pendentes.
 - `native/DECISIONS.md`: registra F11–F13 (identidade técnica separada, não takeover e não reutilizar destinos/credenciais upstream).
-- `.github/workflows/checks.yml` e `.github/workflows/native.yml`: incluem push em `work/**`, para que a branch de desenvolvimento própria também deva ser validada.
+- `.github/workflows/checks.yml`, `.github/workflows/native.yml` e `.github/workflows/native-macos.yml`: incluem push em `work/**`; os três podem ser iniciados manualmente via `workflow_dispatch`.
 
 ### Limitações e divergências conhecidas
 
@@ -359,20 +360,21 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 **Estado Git no último registro**
 - Branch: `work/continuity-handoff`.
-- HEAD: `3dccf829bde9ff7c568edbe7e8711f487382bd78` (confirmar de novo ao retomar, pois pode avançar).
-- Comparação com `dev`: 41 commits à frente, 0 atrás; 27 arquivos modificados/adicionados/removidos.
-- PR #1: open, draft, base `dev`, sem merge.
+- HEAD no último registro: `5215d8c59713347a1772d502a2c9a9acaf4662dd` (confirmar de novo ao retomar, pois pode avançar).
+- Comparação com `dev`: 46 commits à frente, 0 atrás; 28 arquivos modificados/adicionados/removidos.
+- PR #1: open, draft, base `dev`, sem merge; head acompanha a branch.
+- Workflows: [Checks](https://github.com/mYagoSec/limusic/actions/workflows/checks.yml), [Native app Linux/Windows](https://github.com/mYagoSec/limusic/actions/workflows/native.yml) e [Native app macOS](https://github.com/mYagoSec/limusic/actions/workflows/native-macos.yml). Se não houver run automático, o responsável pode usar `Run workflow` e selecionar `work/continuity-handoff`.
 
 **Não feito / não alegar**
 - Não foi possível clonar o repositório neste runtime; nenhum `cargo fmt`, `cargo test`, build, makensis, package script, execução de app ou teste visual foi executado.
-- GitHub Actions `checks.yml`, `native.yml` e `native-macos.yml` aparecem como `active`, mas `actions/runs` retorna 0 runs. O commit tem status `pending` e nenhum check publicado. A causa não foi confirmada.
+- GitHub Actions `checks.yml`, `native.yml` e `native-macos.yml` aparecem como `active`; os três têm `workflow_dispatch` e também observam `work/**`. Apesar disso, `actions/runs` retorna 0 runs. O commit tem status `pending` e nenhum check publicado. A causa não foi confirmada.
 - Nenhuma medição de CPU/RAM/GPU foi feita.
 - Nenhum teste side-by-side no Windows/macOS/Linux foi executado.
 - Nenhum endpoint Apple/Tidal/Spotify/MusicBrainz/fanart.tv foi validado ao vivo nesta rodada.
 
 **Próximo passo dinâmico**
 - Confirmar o HEAD e reler o código de todos os arquivos empacotadores, updater, perfil, instância, autostart e invite parser.
-- Conseguir validação real: investigar por que Actions não dispara; pode ser necessário que o responsável habilite Actions no fork e faça um push com credenciais próprias, ou executar localmente. Não alegar CI verde enquanto não houver run.
+- Conseguir validação real: abrir os links de Actions acima, selecionar `work/continuity-handoff` e acionar `Run workflow` para Checks, Native app e Native app macOS. Se os controles não estiverem disponíveis, verificar as permissões/ativação de Actions no fork. Alternativamente, executar localmente em clone da branch. Não alegar CI verde enquanto não houver run.
 - Quando os build/tests passarem, testar instalador Windows ao lado do upstream e confirmar que uninstall não afeta o app original; depois validar macOS/Linux.
 - Resolver a landing page HTTPS para convites antes de divulgar Listen Together do fork.
 - Continuar Etapa 0. Só começar a fundação/LoopPlayer após baseline e regressões de reprodução estarem estabelecidas.
