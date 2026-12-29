@@ -1,6 +1,6 @@
 name: Native app
 
-# The app (native/), built, tested and packed on every push to dev and every pull request into it.
+# The app (native/), built, tested and packed on pushes to dev/work branches and pull requests into dev.
 # Not a release: nothing here signs, publishes or touches a latest.json. native-release.yml calls
 # this same build for the releases (D86) and does the signing and publishing in a job of its own.
 # checks.yml tests the engine beside it.
@@ -28,7 +28,7 @@ name: Native app
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, "work/**"]
   pull_request:
     branches: [dev]
   workflow_dispatch:
