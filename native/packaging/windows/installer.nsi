@@ -1,29 +1,20 @@
-; Limusic's Windows setup (native/DECISIONS.md D87): installs for the current user only, so
-; no admin prompt, into %LOCALAPPDATA%\Programs\Limusic Native, with a Start menu entry and an
-; uninstaller. Built on Linux by native.yml's windows-setup job:
+; Limusic fork setup. This install is separate from the upstream app:
+; - its own installation folder, Start menu entry and uninstall record
+; - its own limusic-myagosec:// protocol handler
+; - it never changes or uninstalls the original Limusic application.
 ;
-;   makensis -DVERSION=<version> -DSRC=<the build's folder> -DICON=<icon.ico> -DOUT=<setup.exe> installer.nsi
-;
-; The app updates itself by running the next setup with /S /UPDATE and quitting (native/src/update.rs):
-; the setup waits until the app has exited, installs over it, and starts it again.
-;
-; It never touches the profile, which the classic Limusic app shares, nor the classic app itself: this
-; app uninstalls that one once it has proved it runs (native/src/takeover.rs, D140).
+; The app updates itself by running the next setup with /S /UPDATE and quitting.
 
 Unicode true
 ManifestDPIAware true
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
-; What users read. The folder, the exe and the uninstall key keep the alphas' names, so a setup
-; finds and updates a copy installed before the rename (D121). The Start menu entry has the classic
-; app's file name (limusic.lnk, Windows ignores case), so it replaces that one and a pinned tile
-; stays (D141).
-!define NAME "Limusic"
-!define DIR "Limusic Native"
+!define NAME "Limusic (mYagoSec)"
+!define DIR "Limusic mYagoSec"
 !define EXE "limusic-native.exe"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LimusicNative"
-!define LINK_KEY "Software\Classes\limusic"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LimusicMyagoSec"
+!define LINK_KEY "Software\Classes\limusic-myagosec"
 
 Name "${NAME}"
 OutFile "${OUT}"
@@ -46,8 +37,6 @@ InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 
 Var Update
 
-; The running app's exe cannot be opened for writing. An update starts the setup just before the
-; app quits, so a silent run waits up to 30 s for it; run by hand with the app open, it asks.
 !macro WAIT_FOR_APP un
 Function ${un}WaitForApp
   StrCpy $R0 0
@@ -64,7 +53,6 @@ Function ${un}WaitForApp
     Quit
   wait:
     IntOp $R0 $R0 + 1
-    ; Still running: leave everything as it was.
     IntCmp $R0 60 0 +3 0
       SetErrorLevel 2
       Quit
@@ -76,8 +64,7 @@ FunctionEnd
 !insertmacro WAIT_FOR_APP ""
 !insertmacro WAIT_FOR_APP "un."
 
-; `limusic://`, which a Listen Together invite's page opens: the same key the classic setup writes. The
-; classic uninstaller deletes it only while it names the classic exe, so the takeover leaves ours.
+; The fork registers only its private URI scheme. The upstream limusic:// handler is untouched.
 !macro OPEN_LINKS_WITH exe
   WriteRegStr HKCU "${LINK_KEY}" "" "URL:${NAME}"
   WriteRegStr HKCU "${LINK_KEY}" "URL Protocol" ""
@@ -95,15 +82,12 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; Every file of the build, here and in the uninstaller below: a new one goes in both lists.
 Section
   Call WaitForApp
   SetOutPath "$INSTDIR"
   File "${SRC}\limusic-native.exe"
   File "${SRC}\limusic-login.exe"
   File "${SRC}\libmpv-2.dll"
-  ; Both exes need the Visual C++ runtime, which a clean Windows lacks: app-local, as Microsoft allows.
-  ; The msvcp140 two are for karaoke's ONNX Runtime (crates/karaoke/src/runtime.rs).
   File "${SRC}\vcruntime140.dll"
   File "${SRC}\vcruntime140_1.dll"
   File "${SRC}\msvcp140.dll"
@@ -111,15 +95,12 @@ Section
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
-  ; The alphas' and betas' entries, which pointed at the same exe.
-  Delete "$SMPROGRAMS\${DIR}.lnk"
-  Delete "$SMPROGRAMS\Limusic Beta.lnk"
   !insertmacro OPEN_LINKS_WITH "$INSTDIR\${EXE}"
 
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Limusic"
-  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/SimoHypers/limusic"
+  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "mYagoSec"
+  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/mYagoSec/limusic"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
@@ -144,25 +125,12 @@ Section "Uninstall"
   Delete "$INSTDIR\msvcp140.dll"
   Delete "$INSTDIR\msvcp140_1.dll"
   Delete "$INSTDIR\uninstall.exe"
-  ; Only when empty: never a folder the user put something in.
   RMDir "$INSTDIR"
-  ; A classic app still here (Back to the classic app) gets its Start menu entry back, ours has its
-  ; name, and the links. Its uninstall entry names the exe in quotes. Links that another program has
-  ; taken since stay with it.
-  ReadRegStr $1 HKCU "${LINK_KEY}\shell\open\command" ""
-  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\limusic" "DisplayIcon"
-  StrCpy $0 $0 -1 1
-  ${If} $0 != ""
-  ${AndIf} ${FileExists} "$0"
-    CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$0"
-    ${If} $1 == '"$INSTDIR\${EXE}" "%1"'
-      !insertmacro OPEN_LINKS_WITH "$0"
-    ${EndIf}
-  ${Else}
-    Delete "$SMPROGRAMS\${NAME}.lnk"
-    ${If} $1 == '"$INSTDIR\${EXE}" "%1"'
-      DeleteRegKey HKCU "${LINK_KEY}"
-    ${EndIf}
+  Delete "$SMPROGRAMS\${NAME}.lnk"
+
+  ReadRegStr $0 HKCU "${LINK_KEY}\shell\open\command" ""
+  ${If} $0 == '"$INSTDIR\${EXE}" "%1"'
+    DeleteRegKey HKCU "${LINK_KEY}"
   ${EndIf}
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd
