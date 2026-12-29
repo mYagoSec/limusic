@@ -250,14 +250,14 @@ Na inspeção de 2026-12-29:
 
 - **`work/continuity-handoff`** criada a partir da ponta de `dev` `f14ef08d73903773c24201fc33b92e74f36899e8`.
 - A branch de trabalho é isolada; não editar `dev` diretamente.
-- PRs de mudanças de código devem mirar `dev`, seguindo `native/AGENTS.md` (um item por PR). Não fazer merge sem aprovação do responsável.
+- PR #1 está aberto em modo **draft**, de `work/continuity-handoff` para `dev`: https://github.com/mYagoSec/limusic/pull/1. É apenas para revisão/CI; não fazer merge sem aprovação do responsável.
 - O conteúdo original de `PROJECT_DIRECTION_1.md` foi copiado para `docs/cloud-analysis/PROJECT_DIRECTION_1.md` na branch de trabalho.
-- O PDF original está em `docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf`; manter o arquivo intacto e disponível na branch de trabalho. Não reduzir a referência a um resumo.
+- O PDF original está em `docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf`; o blob original foi mantido sem reserialização.
 
 ### Código efetivamente inspecionado na ponta de dev
 
 - `native/src/main.rs`: ainda define `APP_NAME = "Limusic"`, `APP_ID = "limusic-native"` e usa o diretório de dados `com.limusic.desktop`. O comentário indica que a aplicação nativa compartilha perfil e instância com o app Tauri original.
-- `native/src/update.rs`: `MANIFEST` ainda aponta para `SimoHypers/limusic/releases/download/native/latest.json`; `PUBKEY` é a chave do app original. Não permitir que builds do fork consultem/instalem releases originais.
+- `native/src/update.rs`: na base original apontava para o manifesto e a chave do upstream; na branch atual do fork foi alterado para fail-closed, exigindo `LIMUSIC_FORK_UPDATE_MANIFEST` e `LIMUSIC_FORK_UPDATE_PUBKEY` configurados no build. Não permitir fallback para o upstream.
 - `crates/core/src/lastfm.rs`: credenciais são lidas de variáveis de ambiente, arquivo `lastfm.keys` e valores de build; o fork precisa de credenciais próprias. Não incluir segredos no Git.
 - `crates/player/src/frames.rs`: `VideoFrames` ainda guarda `Arc<Decks>`; `on_new_deck` instala callback com `OnceLock`. Isso confirma o acoplamento que motiva a abstração/LoopPlayer.
 - `crates/core/src/state.rs`: existe `user_seek`, candidato correto para Best Part, mas revalidar assinatura e comportamento na branch atual.
@@ -333,6 +333,8 @@ Até o nome/identificador ser escolhido, não renomear de forma arbitrária os i
 - Primeira correção da Etapa 0 implementada: o atualizador herdado fica desabilitado sem `LIMUSIC_FORK_UPDATE_MANIFEST` e `LIMUSIC_FORK_UPDATE_PUBKEY`; a URL de releases/notas foi direcionada ao fork, e a transição para o app clássico original foi desabilitada.
 - `native/src/ui/updates.rs` não inicia verificações silenciosas nem ações de atualização quando o canal próprio não está configurado.
 - `native/src/ui/settings/about.rs` esconde os controles de atualização enquanto o canal próprio estiver desabilitado.
+- O commit de revisão/formatação desses arquivos é `9bb6fea538ac484e010e580f78516f63433e5d54`.
+- PR #1 draft aberto para `dev`; não mesclado. O PR existe para revisão e tentativa de disparar os checks.
 
 **Não feito / não alegar**
 - CI, `cargo fmt`, `cargo test`, build ou execução visual ainda não foram confirmados nesta atualização.
@@ -342,14 +344,21 @@ Até o nome/identificador ser escolhido, não renomear de forma arbitrária os i
 - Isolamento do diretório de dados, app ID, single-instance lock, credenciais próprias Last.fm/Discord e baseline ainda não implementados.
 
 **Estado técnico confirmado**
-- O código atual de `native/src/update.rs` não contém mais URL/key de update do upstream. O updater é fail-closed: sem as duas configurações próprias, `check()` retorna sem fazer pedido.
-- A transição "Back to classic" para o aplicativo original está desligada; não confundir isso com a futura configuração do updater próprio.
+- Código do updater no commit de trabalho `9bb6fea538ac484e010e580f78516f63433e5d54`: não contém URLs de update do upstream; `check()` retorna sem rede se o fork não tiver manifesto e chave próprios.
+- A UI não agenda verificações silenciosas e não mostra controles de update sem a configuração própria.
+- A transição "Back to classic" para o aplicativo original está desligada.
 - Perfil e ID de instância ainda compartilham identidade do app original; Etapa 0 continua incompleta.
 - Vídeo atual continua acoplado a `Decks`.
 - Credenciais Last.fm têm caminho de arquivo/ambiente/build; credenciais próprias do fork não configuradas.
 
+**Validação e limitações desta sessão**
+- PR #1 draft aberto para `dev`; nenhum merge foi feito.
+- GitHub Actions não publicou execuções: `actions/runs` retornou 0 workflows e o commit ficou com status `pending` sem checks. Portanto, CI ainda não validou o código.
+- Não foi possível clonar o repositório neste runtime por indisponibilidade de resolução de `github.com`; não alegar `cargo fmt`, `cargo test`, build ou execução visual.
+- Foi feita revisão estática dos arquivos e ajuste manual de formatação, mas isso não substitui rustfmt/compilação.
+
 **Próximo passo dinâmico**
-Verificar HEAD, diff e CI da branch de trabalho. Corrigir qualquer falha de formatação/compilação antes de declarar a correção do updater pronta. Depois seguir a próxima unidade segura da Etapa 0, sem inventar o nome/ID do produto e sem modificar o perfil até haver uma estratégia de migração/isolamento testável.
+Primeiro descobrir por que Actions não está executando no fork e obter validação real de rustfmt/testes/build. Se Actions estiver desativado por padrão no fork, habilitar pela UI do GitHub ou usar outro ambiente local conectado. Só depois considerar a subetapa do updater aprovada. Em seguida seguir a próxima unidade segura da Etapa 0, sem inventar o nome/ID do produto e sem modificar o perfil até haver uma estratégia de migração/isolamento testável.
 
 ---
 
