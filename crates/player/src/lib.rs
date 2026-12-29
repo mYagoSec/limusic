@@ -21,6 +21,9 @@ pub use frames::{VideoFrame, VideoFrames};
 mod decode;
 pub use decode::decode_to_wav;
 
+mod loops;
+pub use loops::{LoopError, LoopPlayer};
+
 mod eq;
 pub use eq::{spectrum_hz, Band, BandKind, EqCurve, SPECTRUM_BANDS};
 
@@ -340,6 +343,15 @@ impl Decks {
     }
 }
 
+/// libmpv requires LC_NUMERIC=C before the first instance is created. Process-global and once-only:
+/// this must run before either the audio player or a secondary video-only player is initialized.
+pub(crate) fn ensure_mpv_locale() {
+    static LOCALE: std::sync::Once = std::sync::Once::new();
+    LOCALE.call_once(|| unsafe {
+        libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
+    });
+}
+
 /// Build one mpv instance, configured. Both decks go through here, so a crossfade deck is not a
 /// lesser player: same cache, same reconnect options, same log level.
 fn new_mpv(cache_dir: &str) -> Result<Mpv, Error> {
@@ -546,19 +558,7 @@ fn spawn_deck_events(mpv: &Arc<Mpv>, deck: usize, decks: Arc<Decks>) -> Result<(
 impl Player {
     /// Create a player with a disk audio cache under `cache_dir` (the audio-bytes tier, context/14).
     pub fn new(cache_dir: &str) -> Result<Self, Error> {
-        // libmpv requires LC_NUMERIC=="C" to parse internal option values; Tauri/GTK's init
-        // resets the process locale from the system locale first, which makes mpv_create()
-        // return null (ponytail: locale reset only, revisit if other LC_* categories start
-        // tripping mpv too).
-        //
-        // Here and not in `new_mpv`: the crossfade deck is built lazily, on whatever thread a
-        // lookahead happened to land on, and `setlocale` is not thread-safe. By then this has
-        // already run, on the thread that builds the player. Once per process: a second player
-        // (the Recap's preview) is built on a worker thread while the first one's mpv is running.
-        static LOCALE: std::sync::Once = std::sync::Once::new();
-        LOCALE.call_once(|| unsafe {
-            libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
-        });
+        ensure_mpv_locale();
         let a = Arc::new(new_mpv(cache_dir)?);
         let (tx, rx) = unbounded_channel();
         let decks = Arc::new(Decks {

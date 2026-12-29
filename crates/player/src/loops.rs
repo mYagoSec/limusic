@@ -1,0 +1,190 @@
+//! A silent, independent MPV instance for local decorative video.
+//!
+//! This player never joins the audio `Decks`: it has its own MPV handle, disables audio output
+//! and accepts only existing local files. `VideoFrames` supplies the same renderer used by music
+//! videos, through `FrameSource` slot zero.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use libmpv2::Mpv;
+
+use crate::frames::{FrameSource, VideoFrames};
+use crate::{ensure_mpv_locale, quoted, GlDisplay, VideoFrame};
+
+/// Errors from preparing or loading a local loop video.
+#[derive(Debug, thiserror::Error)]
+pub enum LoopError {
+    #[error("the loop video must be an existing local file")]
+    NotLocalFile,
+    #[error("the loop video path cannot be represented as text on this platform")]
+    NonUnicodePath,
+    #[error("local video file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("mpv: {0}")]
+    Mpv(#[from] libmpv2::Error),
+}
+
+/// A muted MPV instance for one local video, independent from the music player's audio decks.
+///
+/// Create its [`VideoFrames`] handle and show a non-zero render size before calling
+/// [`Self::load_file`]. Hiding the handle disables video decoding; its render and GL contexts
+/// are released by the shared frame renderer after the existing five-second grace period.
+#[derive(Clone)]
+pub struct LoopPlayer {
+    mpv: Arc<Mpv>,
+}
+
+impl LoopPlayer {
+    /// Create the silent local-video player. No file is opened and no decoder runs until loaded
+    /// and made visible through [`VideoFrames::show`].
+    pub fn new() -> Result<Self, LoopError> {
+        ensure_mpv_locale();
+        let mpv = Mpv::with_initializer(|init| {
+            for key in [
+                "load-stats-overlay",
+                "load-console",
+                "load-select",
+                "load-commands",
+                "load-positioning",
+                "load-context-menu",
+            ] {
+                let _ = init.set_option(key, false);
+            }
+            Ok(())
+        })?;
+
+        // These settings are strict: a failed no-audio or libmpv setup must not silently fall
+        // back to an audible player or an external mpv window.
+        for (key, value) in [
+            ("ytdl", "no"),
+            ("vid", "no"),
+            ("aid", "no"),
+            ("ao", "null"),
+            ("vo", "libmpv"),
+            ("loop-file", "inf"),
+            ("panscan", "1.0"),
+            ("video-timing-offset", "0"),
+            ("osd-level", "0"),
+            ("osd-bar", "no"),
+            ("osc", "no"),
+            ("force-window", "no"),
+            ("cache", "no"),
+            ("mute", "yes"),
+            ("volume", "0"),
+            ("pause", "yes"),
+        ] {
+            mpv.set_property(key, value)?;
+        }
+        // Hardware decoding is a candidate, not a requirement: unsupported machines must still
+        // be able to run the prototype through software decoding.
+        if let Err(error) = mpv.set_property("hwdec", "auto-safe") {
+            tracing::warn!(%error, "loop video: hardware decoding option was refused; using mpv fallback");
+        }
+        super::check_certificates(&mpv)?;
+        super::request_mpv_log(&mpv);
+        Ok(Self { mpv: Arc::new(mpv) })
+    }
+
+    /// Open and play an existing local file. URLs, missing paths, directories and non-file
+    /// resources are rejected before MPV sees them.
+    pub fn load_file(&self, path: impl AsRef<Path>) -> Result<(), LoopError> {
+        let path = canonical_local_file(path.as_ref())?;
+        let path = path.to_str().ok_or(LoopError::NonUnicodePath)?;
+        self.mpv.command("loadfile", &[&quoted(path), "replace"])?;
+        self.mpv.set_property("pause", "no")?;
+        Ok(())
+    }
+
+    /// Pause or resume this decorative video without affecting the music player.
+    pub fn set_paused(&self, paused: bool) -> Result<(), LoopError> {
+        self.mpv.set_property("pause", if paused { "yes" } else { "no" })?;
+        Ok(())
+    }
+
+    /// Whether this independent video instance is paused.
+    pub fn is_paused(&self) -> bool {
+        self.mpv.get_property::<bool>("pause").unwrap_or(true)
+    }
+
+    /// Stop and unload the local file.
+    pub fn stop(&self) -> Result<(), LoopError> {
+        self.mpv.command("stop", &[])?;
+        self.mpv.set_property("pause", "yes")?;
+        Ok(())
+    }
+
+    /// Create a renderer tied to this player, not to the music player's audio decks.
+    pub fn video_frames(
+        &self,
+        display: Option<GlDisplay>,
+        on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
+        on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
+    ) -> VideoFrames {
+        let source: Arc<dyn FrameSource> = Arc::new(self.clone());
+        VideoFrames::from_source(source, display, on_frame, on_glow)
+    }
+}
+
+impl FrameSource for LoopPlayer {
+    fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>> {
+        if slot == 0 { Some(self.mpv.clone()) } else { None }
+    }
+
+    fn active_slot(&self) -> usize {
+        0
+    }
+
+    fn set_visible(&self, visible: bool) {
+        if let Err(error) = self.mpv.set_property("vid", if visible { "auto" } else { "no" }) {
+            tracing::warn!(%error, visible, "loop video: could not change video visibility");
+            return;
+        }
+
+        // As with music videos, mpv may need a zero-distance seek to redraw when a paused picture
+        // becomes visible again.
+        if visible && self.is_paused() {
+            if let Err(error) = self.mpv.command("seek", &["0", "relative+exact"]) {
+                tracing::debug!(%error, "loop video: paused frame refresh was refused");
+            }
+        }
+    }
+}
+
+fn canonical_local_file(path: &Path) -> Result<PathBuf, LoopError> {
+    if !path.is_file() {
+        return Err(LoopError::NotLocalFile);
+    }
+    let path = path.canonicalize()?;
+    if !path.is_file() {
+        return Err(LoopError::NotLocalFile);
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_urls_as_non_local_files() {
+        assert!(matches!(
+            canonical_local_file(Path::new("https://example.invalid/video.mp4")),
+            Err(LoopError::NotLocalFile)
+        ));
+    }
+
+    #[test]
+    fn rejects_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(canonical_local_file(dir.path()), Err(LoopError::NotLocalFile)));
+    }
+
+    #[test]
+    fn accepts_and_canonicalizes_an_existing_local_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("clip with spaces.mp4");
+        std::fs::write(&file, b"not a video; path validation only").unwrap();
+        assert_eq!(canonical_local_file(&file).unwrap(), file.canonicalize().unwrap());
+    }
+}

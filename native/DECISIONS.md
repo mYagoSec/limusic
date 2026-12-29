@@ -3921,6 +3921,23 @@ explicit import is enabled; Windows WebView2 LevelDB is not read by the existing
 Document its purpose and that it does not migrate accounts, credentials or the database. A future
 first-run migration UI must be explicit and preserve the old profile untouched.
 
+### F15. Decorative video uses an independent silent MPV source (2026-12-29, mYagoSec fork)
+
+**Decision:** the main music-video path keeps its existing `Decks` adapter. Decorative artwork and
+artist videos use a separate `LoopPlayer` MPV instance which never joins the audio decks, disables
+audio selection/output, and accepts only an existing local file. Both sources feed the same
+`VideoFrames` renderer through a small `FrameSource` contract: the music player uses its two
+crossfade slots; the secondary video player uses slot zero.
+
+**Why:** the player frames layer originally depended directly on `Arc<Decks>`, which would have
+coupled a long-running decorative loop to the audio engine. Reusing the music decks also means a
+visual effect could change audio state or lose sync during a crossfade.
+
+**Binds:** no artwork or artist-media feature may create, pause, seek, mute or change properties on
+the music player's `Decks`. A decorative source is local-file-only, silent, independently visible,
+and released through the existing five-second frame-context grace. Hardware-decoding and render
+mode remain measurement decisions (V1); `auto-safe` is only the prototype's initial candidate.
+
 ### F16. This fork ships only a Windows x64 Setup installer (2026-12-29, mYagoSec fork)
 
 **Decision:** the supported product target for this fork is Windows 10/11 x64. The distributable is

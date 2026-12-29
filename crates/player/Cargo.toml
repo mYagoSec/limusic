@@ -37,3 +37,6 @@ name = "play"
 
 [[example]]
 name = "decode"
+
+[[example]]
+name = "loop_video"

@@ -53,6 +53,9 @@ jobs:
       - name: cargo test --all
         run: cargo test --all
 
+      - name: cargo check -p player --examples
+        run: cargo check -p player --examples
+
       # Reporting only until the existing warning backlog is cleared.
       - name: cargo clippy
         run: cargo clippy --all-targets

@@ -657,6 +657,23 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - O commit desta refatoração ainda precisa passar `Checks` e `Native app`; até lá, não marcar a tarefa de generalização como concluída.
 
 ---
+
+### 2026-12-29 — Protótipo `LoopPlayer` isolado e exemplo local (implementação em validação)
+
+**Implementação preparada**
+- Novo `crates/player/src/loops.rs`: `LoopPlayer` possui seu próprio `Arc<Mpv>`, não participa de `Decks` nem de áudio, usa `aid=no`, `ao=null`, mute/volume zero, `vo=libmpv`, `loop-file=inf`, `panscan=1.0` e visibilidade controlada pelo `VideoFrames`.
+- `load_file` canonicaliza e aceita apenas arquivo local existente; rejeita URLs, diretórios e caminhos que não podem ser representados como texto.
+- Extraído `ensure_mpv_locale()` para garantir a inicialização única do locale antes de qualquer MPV, inclusive quando o protótipo é usado sem criar primeiro `Player`.
+- Novo exemplo `crates/player/examples/loop_video.rs`: recebe um caminho local e duração (padrão 3600 s), cria renderizador a 720×720, imprime quadros recebidos por segundo, esconde o vídeo e aguarda a liberação dos contextos.
+- Testes de unidade verificam URL recusada, diretório recusado e canonicalização de arquivo local com espaços.
+- Nova decisão `F15` registra que qualquer vídeo decorativo usa fonte silenciosa separada, nunca os decks de áudio.
+
+**Limites**
+- O MP4 é fornecido externamente na máquina de teste; nenhum vídeo protegido ou arquivo do responsável entra no repositório.
+- Isso é protótipo de reprodução local, não a escolha final V1. `hwdec=auto-safe` é apenas candidato inicial; a matriz GL/software × hwdec on/off continua pendente no Windows.
+- Ainda precisa de `cargo fmt`, testes, build nativo e execução real com arquivo local antes de marcar a tarefa como concluída.
+
+---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
