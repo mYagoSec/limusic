@@ -254,13 +254,34 @@ Na inspeção de 2026-12-29:
 - O conteúdo original de `PROJECT_DIRECTION_1.md` foi copiado para `docs/cloud-analysis/PROJECT_DIRECTION_1.md` na branch de trabalho.
 - O PDF original está em `docs/cloud-analysis/LIMUSIC_ANALISE_TECNICA_1.pdf`; o blob original foi mantido sem reserialização.
 
-### Código efetivamente inspecionado na ponta de dev
+### Código e isolamento do fork efetivamente implementados na branch de trabalho
 
-- `native/src/main.rs`: ainda define `APP_NAME = "Limusic"`, `APP_ID = "limusic-native"` e usa o diretório de dados `com.limusic.desktop`. O comentário indica que a aplicação nativa compartilha perfil e instância com o app Tauri original.
-- `native/src/update.rs`: na base original apontava para o manifesto e a chave do upstream; na branch atual do fork foi alterado para fail-closed, exigindo `LIMUSIC_FORK_UPDATE_MANIFEST` e `LIMUSIC_FORK_UPDATE_PUBKEY` configurados no build. Não permitir fallback para o upstream.
-- `crates/core/src/lastfm.rs`: credenciais são lidas de variáveis de ambiente, arquivo `lastfm.keys` e valores de build; o fork precisa de credenciais próprias. Não incluir segredos no Git.
-- `crates/player/src/frames.rs`: `VideoFrames` ainda guarda `Arc<Decks>`; `on_new_deck` instala callback com `OnceLock`. Isso confirma o acoplamento que motiva a abstração/LoopPlayer.
-- `crates/core/src/state.rs`: existe `user_seek`, candidato correto para Best Part, mas revalidar assinatura e comportamento na branch atual.
+- `native/src/main.rs`: `APP_NAME = "Limusic"` permanece provisório; `APP_IDENTIFIER = "com.myagosec.limusic"` é o identificador técnico separado; `APP_ID = "limusic-myagosec"` identifica a integração Linux. `data_dir()` e `config_dir()` usam diretórios separados por esse identificador. Linux D-Bus, Windows single-instance e socket macOS usam nomes próprios. O fork cria os diretórios de dados/config com permissões privadas em Unix.
+- `native/src/main.rs`: Last.fm inicializa a partir do `config_dir()` próprio; não consulta `lastfm.keys` do app upstream. A chamada de espera pelo handoff clássico e o módulo `takeover` foram removidos.
+- `native/src/update.rs`: updater fail-closed. `LIMUSIC_FORK_UPDATE_MANIFEST` e `LIMUSIC_FORK_UPDATE_PUBKEY` precisam existir no build; sem ambos, `check()` retorna sem rede. Release notes/URLs usam o fork. `CLASSIC_HANDOFF_ENABLED = false`; `classic()` não instala o aplicativo original.
+- `native/src/ui/updates.rs` e `native/src/ui/settings/about.rs`: não agendam nem exibem controles de atualização enquanto não houver canal próprio. A ação de retorno ao app clássico também está bloqueada.
+- `native/src/takeover.rs` e `native/packaging/windows/test-takeover.ps1` foram removidos. O job de CI que baixava e testava a desinstalação do app clássico também foi removido de `.github/workflows/native.yml`.
+- `native/src/autostart.rs`: usa entrada `limusic-myagosec`; a entrada de login upstream não é reutilizada nem reescrita.
+- `native/src/notify.rs`: AppUserModelID/identidade de notificação Windows/macOS usa `APP_IDENTIFIER`. `native/src/appicon.rs` usa `APP_ID` para os ícones/desktop Linux.
+- `crates/core/src/listenbrainz.rs`: User-Agent identifica `mYagoSec/limusic`. `crates/core/src/discord.rs`: Application ID do Discord é opcional, vindo de `LIMUSIC_FORK_DISCORD_APP_ID`; não reutiliza o ID do upstream. Rich Presence fica desativado até um ID próprio ser configurado.
+- `crates/core/src/listentogether/invite.rs` e `native/src/front.rs`: o fork usa `limusic-myagosec://`; o parser também aceita `limusic://` quando o usuário cola manualmente um link legado, mas os instaladores do fork não registram nem substituem o scheme antigo.
+- Windows: `native/packaging/windows/installer.nsi` usa pasta `%LOCALAPPDATA%/Programs/Limusic mYagoSec`, atalho `Limusic (mYagoSec)`, chave de desinstalação `LimusicMyagoSec` e protocolo `limusic-myagosec`. A desinstalação remove o URI handler apenas se ainda aponta para o executável do fork.
+- macOS: `native/packaging/macos/Info.plist` usa bundle ID/URL ID `com.myagosec.limusic` e scheme `limusic-myagosec`; `bundle.sh` cria `Limusic-mYagoSec.app` e valida esse caminho.
+- Linux: pacote `limusic-myagosec`, libdir `/usr/lib/limusic-myagosec`, comando `limusic-myagosec`, desktop ID/ícone/WM class `limusic-myagosec`, URI scheme `limusic-myagosec`. Não há `Conflicts`, `Replaces` ou `Obsoletes` sobre o pacote upstream. AppImage usa seu próprio `.desktop` e `.DirIcon` com o novo ID.
+- `native/src/ui/settings/about.rs`: remove links ao Discord e Ko-fi do mantenedor upstream; o bug report aponta para `mYagoSec/limusic/issues`.
+- `README.md` e `native/README.md`: downloads/issues/discussions apontam para o fork; documentam o perfil separado, ausência de release validado e atualizações manuais enquanto o updater estiver fechado. O README da raiz identifica os serviços ainda upstream (como Limusic Lyrics).
+- `native/PARITY.md`: adiciona overlay para as validações do fork, mantendo instalação side-by-side, protocol, autostart e execução como pendentes.
+- `native/DECISIONS.md`: registra F11–F13 (identidade técnica separada, não takeover e não reutilizar destinos/credenciais upstream).
+- `.github/workflows/checks.yml` e `.github/workflows/native.yml`: incluem push em `work/**`, para que a branch de desenvolvimento própria também deva ser validada.
+
+### Limitações e divergências conhecidas
+
+- O nome visível continua `Limusic`; `com.myagosec.limusic` e `limusic-myagosec` são identificadores técnicos provisórios e reversíveis, não uma decisão de branding.
+- O criador de links de Listen Together ainda gera URL HTTPS sob `limusic.app`, e a página web upstream abre `limusic://`. O fork não controla `limusic.app`; links novos não serão encaminhados automaticamente ao novo scheme até existir uma landing page/domínio do fork. Não distribuir convites do fork antes disso.
+- O `README` ainda aponta explicitamente para o upstream onde descreve a origem do fork, o app Android upstream e o serviço Limusic Lyrics upstream. Esses vínculos estão identificados como upstream, não como serviço nosso.
+- Last.fm usa o diretório/config/env do fork, mas ainda não há credenciais próprias configuradas no workflow/build. Discord Rich Presence segue desligado sem `LIMUSIC_FORK_DISCORD_APP_ID`.
+- O updater permanece intencionalmente desativado. É necessário criar chave de assinatura do fork, manifestos/release workflow próprios e fornecer as variáveis de build antes de reabilitá-lo.
+- O PDF/Direction definem validações do produto, mas nenhum dos novos instaladores, bundles ou pacotes foi compilado/executado nesta sessão.
 
 ### Instruções locais do projeto nativo já consultadas
 
@@ -275,10 +296,13 @@ Na inspeção de 2026-12-29:
 
 ### Lacunas do fork que continuam abertas
 
-- Nome comercial do fork e identificador de app/dados ainda **não foram definidos pelo responsável**. Não inventar silenciosamente.
-- Atualizador ainda aponta ao repositório original; deve ficar desativado para o fork até manifesto, URL e chave próprios estarem prontos.
-- Credenciais Last.fm/Discord precisam ser próprias; não reutilizar segredo do upstream.
-- Máquina/ambiente de baseline precisa ser registrado por execução. Máquina Windows de referência indicada pelo usuário: Ryzen 5 2400G, RTX 2060, 16 GB RAM 2400 MHz, Windows 10. Não recomendar compra de hardware como solução.
+- Nome/branding visível ainda não foi decidido. O identificador técnico `com.myagosec.limusic` e o scheme `limusic-myagosec` foram adotados temporariamente para isolar o fork; não renomear sem decisão.
+- Atualizador próprio ainda não tem manifesto/chave de assinatura e permanece desabilitado por padrão.
+- Credenciais Last.fm próprias e `LIMUSIC_FORK_DISCORD_APP_ID` não estão configuradas. Não copiar credenciais do upstream.
+- O site/landing page de convites ainda é upstream (`limusic.app`) e não encaminha para `limusic-myagosec://`; decidir domínio/host do fork antes de distribuir convites.
+- Validar Windows setup/install/uninstall e execução ao lado do upstream; validar macOS bundle; validar AppImage/.deb/.rpm e autostart no Linux.
+- GitHub Actions não executou workflows na branch apesar de workflows com estado `active` e triggers `work/**`; a razão não está confirmada. O status do commit não tem checks e permanece `pending`.
+- Não há baseline de CPU/RAM/GPU nem teste funcional no Windows. Máquina de referência indicada: Ryzen 5 2400G, RTX 2060, 16 GB RAM 2400 MHz, Windows 10. Não recomendar compra de hardware.
 - Distribuição pública de provedores com endpoints não oficiais requer avaliação de termos/licenças/privacidade.
 
 ---
@@ -305,60 +329,53 @@ Não avançar quando dependência ou critério da etapa estiver aberto. Etapas p
 
 ## 8. Decisões pendentes do responsável
 
-Perguntar somente quando forem realmente bloqueadoras; não repetir perguntas já respondidas em conversas anteriores se o histórico/Memória disponível trouxer a resposta.
+Perguntar somente quando forem realmente bloqueadoras; não repetir decisões já respondidas.
 
-1. Nome comercial do produto e identificador próprio (nome ainda não definido nesta atualização).
-2. Se fontes de artwork Apple/Tidal/Community vêm ligadas por padrão (Direction propõe sim; Spotify não).
-3. Intenção de distribuição pública e avaliação dos endpoints/termos de terceiros.
-4. Confirmar máquina de referência e condições da baseline.
-
-Até o nome/identificador ser escolhido, não renomear de forma arbitrária os instaladores, bundle IDs, diretórios de perfil, single-instance locks ou branding; preparar mudanças reversíveis e isoladas.
+1. Nome/branding visível do aplicativo (o identificador técnico já está provisoriamente separado; o texto do produto continua `Limusic`).
+2. Domínio/landing page própria para os links HTTPS de Listen Together, caso o fork vá distribuir essa funcionalidade.
+3. Se/como registrar uma Discord Application para habilitar Rich Presence no fork.
+4. Credenciais/manifesto/chave de assinatura próprios antes de reabilitar o updater.
+5. Condições exatas da baseline de desempenho e testes no Windows.
 
 ---
 
 ## 9. Log de continuidade
 
-### 2026-12-29 — Início da continuidade no fork limpo
+### 2026-12-29 — Continuidade global e isolamento inicial da Etapa 0
 
 **Feito**
-- Fork `mYagoSec/limusic` confirmado.
-- PDF técnico de 33 páginas e `PROJECT_DIRECTION_1.md` lidos; ambos estão preservados em `docs/cloud-analysis/` na branch de trabalho.
-- `native/AGENTS.md`, `native/README.md`, `native/PARITY.md`, `native/SCREENS.md` consultados.
-- Confirmada diferença entre a base auditada `master` 2.0.1 e a branch `dev` mais nova (68 commits à frente, 139 arquivos divergentes).
-- Criada `work/continuity-handoff` a partir da ponta de `dev`.
-- Criado `PROJECT_HANDOFF.md` com contexto, regras, matriz de etapas, estado inicial, fontes e prompt global de continuidade.
-- `PROJECT_DIRECTION_1.md` copiado integralmente para a branch; nome do PDF corrigido para `LIMUSIC_ANALISE_TECNICA_1.pdf`.
-- PDF incluído na branch preservando o blob original do GitHub.
-- Código atual inspecionado em `main.rs`, `update.rs`, `lastfm.rs`, `frames.rs` e `state.rs`.
-- Primeira correção da Etapa 0 implementada: o atualizador herdado fica desabilitado sem `LIMUSIC_FORK_UPDATE_MANIFEST` e `LIMUSIC_FORK_UPDATE_PUBKEY`; a URL de releases/notas foi direcionada ao fork, e a transição para o app clássico original foi desabilitada.
-- `native/src/ui/updates.rs` não inicia verificações silenciosas nem ações de atualização quando o canal próprio não está configurado.
-- `native/src/ui/settings/about.rs` esconde os controles de atualização enquanto o canal próprio estiver desabilitado.
-- O commit de revisão/formatação desses arquivos é `9bb6fea538ac484e010e580f78516f63433e5d54`.
-- PR #1 draft aberto para `dev`; não mesclado. O PR existe para revisão e tentativa de disparar os checks.
+- PDF técnico de 33 páginas e `PROJECT_DIRECTION_1.md` lidos; cópias originais estão na branch em `docs/cloud-analysis/`.
+- `PROJECT_HANDOFF.md` criado como log/documento global de continuidade, com prompt reutilizável para qualquer sessão.
+- Detectada divergência entre o commit auditado `master` (2.0.1) e `dev`; branch de trabalho criada da ponta de `dev`, sem editar `dev` diretamente.
+- PR #1 está aberto em draft para `dev`: https://github.com/mYagoSec/limusic/pull/1. Não mesclar sem aprovação.
+- Atualizador fail-closed; sem manifest/key próprios não faz pedidos nem mostra controles. A transição para o app original foi desabilitada.
+- Removida a rotina de takeover do Windows que desinstalava o app clássico e reescrevia atalhos; removido seu teste e job de CI.
+- Perfil/config, single instance, notifications e autostart usam identificadores separados do upstream.
+- Windows, macOS e Linux receberam identificadores de instalação, pacote, bundle, desktop, ícone e protocolo específicos do fork.
+- Listen Together usa `limusic-myagosec://`; parser mantém compatibilidade para link `limusic://` colado manualmente. A landing page HTTPS do upstream ainda é um bloqueio para compartilhar convites.
+- Discord Rich Presence está sem ID upstream e desativado até existir ID do fork. Last.fm lê config isolada; credenciais ainda não configuradas.
+- README raiz, README nativo, About, PARITY e DECISIONS atualizados para refletir o fork e os limites reais.
+- PR #1 atualizado para refletir o escopo completo; HEAD do PR acompanha a branch de trabalho.
+
+**Estado Git no último registro**
+- Branch: `work/continuity-handoff`.
+- HEAD: `3dccf829bde9ff7c568edbe7e8711f487382bd78` (confirmar de novo ao retomar, pois pode avançar).
+- Comparação com `dev`: 41 commits à frente, 0 atrás; 27 arquivos modificados/adicionados/removidos.
+- PR #1: open, draft, base `dev`, sem merge.
 
 **Não feito / não alegar**
-- CI, `cargo fmt`, `cargo test`, build ou execução visual ainda não foram confirmados nesta atualização.
-- Nenhuma medição de CPU/RAM/GPU feita.
-- Endpoints Apple, Tidal, Spotify, MusicBrainz/fanart.tv não foram validados ao vivo nesta sessão.
-- Identidade comercial/identificador do fork ainda não definidos.
-- Isolamento do diretório de dados, app ID, single-instance lock, credenciais próprias Last.fm/Discord e baseline ainda não implementados.
-
-**Estado técnico confirmado**
-- Código do updater no commit de trabalho `9bb6fea538ac484e010e580f78516f63433e5d54`: não contém URLs de update do upstream; `check()` retorna sem rede se o fork não tiver manifesto e chave próprios.
-- A UI não agenda verificações silenciosas e não mostra controles de update sem a configuração própria.
-- A transição "Back to classic" para o aplicativo original está desligada.
-- Perfil e ID de instância ainda compartilham identidade do app original; Etapa 0 continua incompleta.
-- Vídeo atual continua acoplado a `Decks`.
-- Credenciais Last.fm têm caminho de arquivo/ambiente/build; credenciais próprias do fork não configuradas.
-
-**Validação e limitações desta sessão**
-- PR #1 draft aberto para `dev`; nenhum merge foi feito.
-- GitHub Actions não publicou execuções: `actions/runs` retornou 0 workflows e o commit ficou com status `pending` sem checks. Portanto, CI ainda não validou o código.
-- Não foi possível clonar o repositório neste runtime por indisponibilidade de resolução de `github.com`; não alegar `cargo fmt`, `cargo test`, build ou execução visual.
-- Foi feita revisão estática dos arquivos e ajuste manual de formatação, mas isso não substitui rustfmt/compilação.
+- Não foi possível clonar o repositório neste runtime; nenhum `cargo fmt`, `cargo test`, build, makensis, package script, execução de app ou teste visual foi executado.
+- GitHub Actions `checks.yml`, `native.yml` e `native-macos.yml` aparecem como `active`, mas `actions/runs` retorna 0 runs. O commit tem status `pending` e nenhum check publicado. A causa não foi confirmada.
+- Nenhuma medição de CPU/RAM/GPU foi feita.
+- Nenhum teste side-by-side no Windows/macOS/Linux foi executado.
+- Nenhum endpoint Apple/Tidal/Spotify/MusicBrainz/fanart.tv foi validado ao vivo nesta rodada.
 
 **Próximo passo dinâmico**
-Primeiro descobrir por que Actions não está executando no fork e obter validação real de rustfmt/testes/build. Se Actions estiver desativado por padrão no fork, habilitar pela UI do GitHub ou usar outro ambiente local conectado. Só depois considerar a subetapa do updater aprovada. Em seguida seguir a próxima unidade segura da Etapa 0, sem inventar o nome/ID do produto e sem modificar o perfil até haver uma estratégia de migração/isolamento testável.
+- Confirmar o HEAD e reler o código de todos os arquivos empacotadores, updater, perfil, instância, autostart e invite parser.
+- Conseguir validação real: investigar por que Actions não dispara; pode ser necessário que o responsável habilite Actions no fork e faça um push com credenciais próprias, ou executar localmente. Não alegar CI verde enquanto não houver run.
+- Quando os build/tests passarem, testar instalador Windows ao lado do upstream e confirmar que uninstall não afeta o app original; depois validar macOS/Linux.
+- Resolver a landing page HTTPS para convites antes de divulgar Listen Together do fork.
+- Continuar Etapa 0. Só começar a fundação/LoopPlayer após baseline e regressões de reprodução estarem estabelecidas.
 
 ---
 
