@@ -61,7 +61,9 @@ change is not a runtime test; items below remain unchecked until tested on the s
 
 - [x] **Source isolation:** this fork uses a separate data/config identifier, single-instance
   names, notification identity, autostart entry, app/desktop ID and `limusic-myagosec://` scheme.
-  Static code and packaging files were reviewed; no installer has been executed yet.
+  Automatic reads of the upstream Tauri WebView profile require
+  `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`. Static code and packaging files were reviewed; no
+  installer has been executed yet.
 - [x] **No upstream takeover:** the Windows classic-app uninstall/shortcut takeover code and its
   CI test were removed. The fork must never uninstall or rewrite an upstream installation.
 - [x] **Updater fail-closed:** no upstream manifest or public key is shipped; update checks and
