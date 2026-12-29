@@ -72,6 +72,9 @@ pub(super) fn init(state: &limusic_core::state::AppState, cx: &mut App) {
         classic: None,
         classic_failed: None,
     });
+    if !update::ENABLED {
+        return;
+    }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(FIRST_AFTER).await;
         loop {
@@ -120,7 +123,7 @@ async fn look(cx: &mut AsyncApp) -> Result<(), String> {
 
 /// Settings ▸ About's Check for updates.
 pub(in crate::ui) fn check_now(cx: &mut App) {
-    if cx.global::<Updates>().checking {
+    if !update::ENABLED || cx.global::<Updates>().checking {
         return;
     }
     cx.update_global::<Updates, _>(|u, _| {
@@ -149,6 +152,9 @@ pub(in crate::ui) fn banner_switched(on: bool, cx: &mut App) {
 
 /// The Beta versions switch moved, in Settings. An update already on its way goes on.
 pub(in crate::ui) fn beta_switched(on: bool, cx: &mut App) {
+    if !update::ENABLED {
+        return;
+    }
     let busy = cx.update_global::<Updates, _>(|u, _| {
         u.beta = on;
         if !on && u.installing.is_none() {
@@ -244,6 +250,9 @@ pub(in crate::ui) fn confirm_back(window: &mut Window, cx: &mut App) {
 }
 
 fn back(cx: &mut App) {
+    if !update::CLASSIC_HANDOFF_ENABLED {
+        return;
+    }
     if cx.global::<Updates>().classic.is_some() {
         return;
     }
