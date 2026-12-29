@@ -431,6 +431,26 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 ---
 
+### 2026-12-29 — Socket de instância única do macOS isolado por usuário
+
+**Implementado**
+- Corrigido um risco restante de isolamento em `native/src/main.rs`: o socket macOS não usa mais um nome fixo diretamente em `/tmp`.
+- O novo caminho fica em `std::env::temp_dir()/limusic-myagosec-<UID>/single-instance.sock`; a pasta é criada e protegida com permissões `0700`.
+- Isso separa sessões de usuários diferentes no mesmo Mac e impede acesso ao socket por outros usuários locais.
+- Adicionado teste `macos_single_instance_directory_is_private_and_user_scoped`, condicionado a macOS, verificando diretório temporário, UID, nome e permissões.
+- Registrada a decisão permanente F15 em `native/DECISIONS.md`.
+- Commit de código: `74d62cc6b44d3c02359214b32edf356e29ac5f64`.
+
+**Validação**
+- Revisão estática realizada; `libc` já está presente em `native/Cargo.toml` para `cfg(unix)`.
+- O novo teste ainda não foi executado; não houve workflow de Actions e não há checkout de build local nesta sessão.
+- Não alegar `cargo fmt`, compilação, testes ou instalação macOS concluídos. Etapa 0 permanece aberta.
+
+**Próximo ponto**
+- Confirmar a compilação/teste macOS quando Actions voltar a executar; depois continuar as validações da Etapa 0 (Windows/macOS/Linux lado a lado e baseline), sem começar a Etapa 1 antes dos critérios obrigatórios.
+
+---
+
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.

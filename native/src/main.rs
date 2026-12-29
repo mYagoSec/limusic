@@ -565,7 +565,10 @@ mod tests {
         let dir = socket.parent().unwrap();
         let uid = unsafe { libc::getuid() };
         assert!(dir.starts_with(std::env::temp_dir()));
-        assert_eq!(dir.file_name().unwrap().to_string_lossy(), format!("limusic-myagosec-{uid}"));
+        assert_eq!(
+            dir.file_name().unwrap().to_string_lossy(),
+            format!("limusic-myagosec-{uid}")
+        );
         assert_eq!(std::fs::metadata(dir).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(socket.file_name().unwrap(), "single-instance.sock");
     }

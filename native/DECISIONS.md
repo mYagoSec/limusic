@@ -3920,3 +3920,16 @@ explicit import is enabled; Windows WebView2 LevelDB is not read by the existing
 **Binds:** never enable this environment variable by default in installers or release workflows.
 Document its purpose and that it does not migrate accounts, credentials or the database. A future
 first-run migration UI must be explicit and preserve the old profile untouched.
+
+### F15. The macOS single-instance socket is private and per-user (2026-12-29, mYagoSec fork)
+
+**Decision:** keep the single-instance Unix socket below the current user's temporary directory,
+inside `limusic-myagosec-<UID>`, with directory permissions `0700`. Do not use a fixed socket
+pathname directly below shared `/tmp`.
+
+**Why:** a machine-wide path makes separate macOS login sessions contend for the same instance
+guard and exposes the socket in a shared temporary namespace. The user-scoped directory separates
+instances and prevents other local users from connecting through the directory.
+
+**Binds:** any future macOS single-instance transport must preserve per-user isolation and private
+filesystem permissions. Changes require a macOS-specific test and a two-user side-by-side check.
