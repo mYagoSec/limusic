@@ -1,6 +1,6 @@
 # PROJECT_DIRECTION: fork do LiMusic
 
-Direção mestre do desenvolvimento. Evidências, comparações e trechos de código estão em `LIMUSIC_ANALISE_TECNICA.pdf`.
+Direção mestre do desenvolvimento. Evidências, comparações e trechos de código estão em `LIMUSIC_ANALISE_TECNICA_1.pdf`.
 
 - **Base:** `SimoHypers/limusic` @ `24be2c27201af53db449f5ab83a5c3ff44528b68` (2.0.1, 2026-12-28)
 - **Referências:** BitChord @ `4c355f16`, LastWave Desktop @ `2224aa0a` (3.3.1), LastWave Native @ `d20c75dd` (5.5.2)
