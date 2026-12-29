@@ -611,6 +611,29 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 **Próximo ponto de retomada**
 - O próximo teste que falta é a validação manual no Windows 10/11 x64 do responsável usando o Setup extraído: instalar lado a lado sem tocar no upstream, abrir a janela, autenticar, reproduzir uma faixa só em áudio e outra com vídeo, testar seek e teclas multimídia, deixar em uso prolongado e verificar a desinstalação sem perda dos dados do fork. Registrar cada resultado observado antes de avançar para features ou considerar o instalador pronto para usuários.
 ---
+
+### 2026-12-29 — Validação manual reportada e testes de sequência do Scrobbler
+
+**Relato do responsável**
+- O responsável informou que está tudo funcionando após testar a versão Windows entregue. Registro isso como aprovação manual geral do build instalado.
+- O relato não veio acompanhado de logs por cenário nem de métricas; não equivale a um soak formal de 8 horas, medição de CPU/RAM/GPU, nem ao teste do caminho de atualização NSIS `/UPDATE`. Esses itens continuam separados e pendentes.
+
+**Primeiro trabalho da Etapa 1**
+- Arquivo alterado: `crates/core/src/lastfm.rs`.
+- Corrigido o comentário do módulo que ainda dizia que o limiar de scrobble usava diretamente a posição e podia disparar em seek. O código vigente acumula deltas positivos de posição até 5 segundos e ignora recuos/saltos maiores; isso é uma aproximação de tempo ouvido, não uma medição independente de saída contínua de áudio.
+- Acrescentados quatro testes assíncronos do estado interno do `Scrobbler`, sem credenciais e sem chamadas de rede:
+  - uma faixa nova reseta timestamp, duração, posição anterior, tempo ouvido e latch;
+  - Repeat One na mesma faixa inicia nova sequência;
+  - alternar entre Song e Video mantém a mesma sequência e não libera outro scrobble;
+  - completar o álbum enriquece apenas a faixa atual sem reiniciar o relógio; respostas antigas são descartadas.
+- Nenhum código de player, vídeo musical, UI ou engine foi alterado. Nenhuma dependência foi adicionada.
+- Limite dos testes: validam transições de estado e o latch, não a entrega real aos endpoints Last.fm/ListenBrainz nem o transporte HTTP.
+
+**Próxima validação técnica**
+- CI de `Checks` e `Native app` deste commit ainda precisa executar. Só após o resultado verde marcar o primeiro item da Etapa 1 como validado.
+- Depois: generalizar a origem dos quadros sem alterar o vídeo musical; em seguida, protótipo isolado de LoopPlayer e validações V1/V2 no Windows. Não iniciar os provedores ou a UI de Animated Artwork antes desses gates.
+
+---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.

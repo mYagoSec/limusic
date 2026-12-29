@@ -69,11 +69,13 @@ promise that this fork ships Linux or macOS builds.
   test were removed. The fork must never uninstall or rewrite an upstream installation.
 - [x] **Updater fail-closed:** no upstream manifest or public key is shipped; update checks and
   controls stay disabled until this fork has its own signed release channel.
-- [ ] **Windows Setup:** build and execute the NSIS installer; verify side-by-side installation,
-  profile isolation, protocol registration, autostart, upgrade and uninstall without changing the
-  upstream application.
-- [ ] **Windows runtime:** start on Windows 10/11 x64, sign in, play audio/video, seek, test media
-  keys, tray, notifications and long-session stability.
+- [x] **Windows install/runtime smoke:** the owner reports that side-by-side installation, first
+  start/profile, sign-in, audio/video playback, seek, tested Windows integration and uninstall
+  work correctly (2026-12-29). This is a user-reported manual pass, not a per-scenario test log.
+- [ ] **Windows in-place upgrade:** exercise NSIS `/UPDATE` against an existing fork installation;
+  this path is not covered by the CI smoke test or the reported manual check.
+- [ ] **Windows long-session soak:** record a prolonged session and resource behavior; no 8-hour
+  soak or CPU/RAM/GPU baseline has been measured.
 - [ ] **Windows baseline:** measure startup, CPU, RAM, GPU and frame time against the upstream
   native app on the reference machine.
 - [ ] **CI/build:** Windows formatting, tests, native compilation, import-table validation and
