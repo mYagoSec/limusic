@@ -11,7 +11,7 @@ name: Native app
 # tests cost little extra.
 on:
   push:
-    branches: [dev, "work/**"]
+    branches: [dev]
   pull_request:
     branches: [dev]
   workflow_dispatch:

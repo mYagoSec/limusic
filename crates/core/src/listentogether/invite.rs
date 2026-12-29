@@ -155,9 +155,13 @@ mod tests {
                 room(server, "K7QX2M"),
                 "{server}"
             );
-            let deep = format!("limusic-myagosec://listen/{}", urlencoding::encode(&make(server, "K7QX2M")));
+            let deep = format!(
+                "limusic-myagosec://listen/{}",
+                urlencoding::encode(&make(server, "K7QX2M"))
+            );
             assert_eq!(parse_link(&deep), room(server, "K7QX2M"), "{server}");
-            let legacy = format!("limusic://listen/{}", urlencoding::encode(&make(server, "K7QX2M")));
+            let legacy =
+                format!("limusic://listen/{}", urlencoding::encode(&make(server, "K7QX2M")));
             assert_eq!(parse_link(&legacy), room(server, "K7QX2M"), "legacy {server}");
         }
         assert_eq!(parse_link("  LIMUSIC://listen/k7qx2m/ "), room("", "K7QX2M"));

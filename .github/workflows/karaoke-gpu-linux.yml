@@ -6,7 +6,6 @@ name: Karaoke GPU (Linux)
 on:
   push:
     branches: [master, dev]
-  pull_request:
 
 concurrency:
   group: karaoke-gpu-linux-${{ github.ref }}

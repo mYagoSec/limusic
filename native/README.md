@@ -41,12 +41,9 @@ The GitHub Actions artifact is only transport; the installer itself is the stand
 
 - **The fork has its own profile and configuration.** The upstream LiMusic app can remain installed
   and open; the two applications do not share accounts, library, history or settings.
-- **The fork does not import the upstream profile automatically.** Its one-time, non-destructive
-  import of supported old Tauri preferences and personal UI data (saved items, pins, shortcuts and
-  recent searches) is disabled by default. To opt in for the first launch only, set
-  `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`. This reads the old Tauri WebView preferences on
-  Linux/macOS; the old profile is read-only, and no accounts, credentials or SQLite database are
-  copied. Windows WebView2 profile import is not supported by the inherited reader.
+- **The upstream profile is never imported automatically.** The inherited Windows build does not
+  support reading the old Tauri WebView2 profile, so the fork starts with its own clean profile.
+  No upstream accounts, credentials or SQLite database are copied.
 - Only one instance of this fork is intended to run at a time. A separate upstream LiMusic process
   uses a different single-instance identity.
 
