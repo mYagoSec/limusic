@@ -143,24 +143,15 @@ The upstream project's Discord and donation channels are not channels for this f
   </a>
 </p>
 
-No fork release has been published yet. The release link above will contain this fork's installers
-after the Windows, Linux and macOS packaging has passed CI and has been tested. Automatic updates
-are intentionally disabled until the fork has its own signed release channel. **Do not install
-upstream binaries as a substitute:** this fork uses a separate app identity, profile and installer.
+No validated fork release has been published yet. The release link above will contain this
+fork's Windows 10/11 x64 NSIS installer (`limusic-native-setup.exe`) after the Windows build,
+tests, install/uninstall smoke test and local runtime checks pass. Automatic updates are disabled
+until the fork has its own signed release channel. **Do not install upstream binaries as a
+substitute:** this fork uses a separate app identity, profile and installer.
 
-When builds are available, the intended targets are Windows 10/11 x64, Linux x86_64 (AppImage,
-.deb and .rpm) and macOS 15+ Apple Silicon. See [native/README.md](native/README.md) for build
-dependencies and test instructions.
-
-**The following packages are for the original upstream LiMusic only, not this fork.** They are
-maintained by third parties and must not be used to install or update this fork.
-
-| Platform | Source | Notes |
-|---|---|---|
-| Linux (Arch) | [AUR](https://aur.archlinux.org/packages/limusic-bin) | `yay -S limusic-bin`, or `yay -S limusic-bin-prerelease` for release candidates. Maintained by [@xiryuudev](https://github.com/xiryuudev), updates through pacman |
-| Linux (Fedora COPR) | [COPR](https://copr.fedorainfracloud.org/coprs/oguzkarayemis/limusic/) | `sudo dnf copr enable oguzkarayemis/limusic` then `sudo dnf install limusic`. Maintained by [@oguzkarayemis](https://github.com/oguzkarayemis), updates through dnf |
-| Linux (openSUSE Tumbleweed) | [OBS](https://build.opensuse.org/package/show/home:itachi_re/limusic) | `sudo zypper ar -p 100 https://download.opensuse.org/repositories/home:/itachi_re/openSUSE_Tumbleweed/home:itachi_re.repo` then `sudo zypper install limusic`. Maintained by [@itachi-re](https://github.com/itachi-re), updates through zypper. The repo carries the maintainer's other packages too, so `-p 100` keeps it below the distro repos |
-
+Windows 10/11 x64 is the only supported platform for this fork. It does not publish Linux or
+macOS builds, installers or portable packages. See [native/README.md](native/README.md) for
+Windows build requirements and test instructions.
 ---
 
 ## Scrobbling & Discord
@@ -188,9 +179,7 @@ pair in three places and takes the first that has both:
 
 1. `LIMUSIC_LASTFM_API_KEY` and `LIMUSIC_LASTFM_API_SECRET` in the environment.
 2. A `lastfm.keys` file in the app's config directory, holding the same two names, one per
-   line. That is `~/.config/com.myagosec.limusic/lastfm.keys` on Linux,
-   `~/Library/Application Support/com.myagosec.limusic/lastfm.keys` on macOS, and
-   `%APPDATA%\com.myagosec.limusic\lastfm.keys` on Windows.
+    line. On Windows it is `%APPDATA%\com.myagosec.limusic\lastfm.keys`.
 3. `crates/core/lastfm.keys` at build time, which is how official release builds carry them.
 
 Building from source? Either write the file in `crates/core/` before building, and the values
@@ -266,10 +255,9 @@ drop out the moment a song is ready, right where you are in it. Prepared songs
 are kept on disk up to a size you choose, so they play straight away next time.
 
 Light and Balanced keep up with playback on a processor; Best is meant for a
-graphics card. The **Processor** setting picks one: on Windows Auto uses the
-graphics card through DirectML, on Linux it's an opt-in through Vulkan (Intel,
-AMD and NVIDIA), and on Apple Silicon an opt-in through CoreML. Songs over 15
-minutes keep their vocals, and karaoke is off while a proxy is set.
+graphics card. On Windows, the **Processor** setting's Auto option uses the
+graphics card through DirectML. Songs over 15 minutes keep their vocals, and
+karaoke is off while a proxy is set.
 
 ---
 
@@ -323,7 +311,7 @@ cargo build -p limusic-login    # the sign-in window
 cd native && cargo run          # the app
 ```
 
-What to install first on Linux, Windows and macOS is in
+Windows 10/11 x64 build requirements and commands are in
 [native/README.md](native/README.md#build-it-yourself).
 
 ---

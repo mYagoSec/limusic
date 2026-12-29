@@ -8,8 +8,7 @@ identity and URL scheme are being separated so it can run beside the upstream ap
 It replaced the Tauri app in 2.0. That one's code is in the history, up to the last `v1.6.0` tag,
 and the documents here still say where a screen came from ("the Tauri app", "the web UI").
 
-[PARITY.md](PARITY.md) lists everything that is built and what is still missing. Reports from
-Windows and macOS help most: nobody on the project develops there.
+Windows 10/11 x64 is the only supported target for this fork.
 
 - [Try it](#try-it)
 - [What to test](#what-to-test)
@@ -49,7 +48,7 @@ The GitHub Actions artifact is only transport; the installer itself is the stand
 
 ## What to test
 
-The most useful reports right now are from Windows and macOS. Even "it doesn't open" helps.
+Reports from Windows 10/11 x64 are the only platform reports needed for this fork. Even "it doesn't open" helps.
 
 1. Does it start? How long until the window shows?
 2. Sign in with Google from the account menu at the top right. Does the window open, and do you
@@ -67,8 +66,6 @@ card, what you did and what happened. Attach the log if something failed:
 `limusic-native.log` in
 
 - Windows: `%APPDATA%\com.myagosec.limusic\`
-- macOS: `~/Library/Application Support/com.myagosec.limusic/`
-- Linux: `~/.local/share/com.myagosec.limusic/`
 
 The log can contain your account name and what you played, so read it before posting it.
 
@@ -100,7 +97,7 @@ rebuilds everything.
 
 | Variable | What it does |
 |---|---|
-| `LIMUSIC_MULTI=1` | Lets it start while another Limusic is running (pair it with its own `XDG_DATA_HOME` on Linux) |
+| `LIMUSIC_MULTI=1` | Lets it start while another Limusic is running; the fork still uses its own profile |
 | `LIMUSIC_FRAME_PROBE=1` | Logs what each frame costs to build, lay out and paint (D6) |
 | `LIMUSIC_PROXY=socks5://host:port` | Sends every request through a proxy for one run |
 | `RUST_LOG=...` | The log filter (the default is `info,limusic_native=debug,limusic_core=debug`) |
@@ -147,7 +144,6 @@ New feature ideas go to [this fork's Discussions](https://github.com/mYagoSec/li
 | `src/` | The app. `ui/` holds the screens, `theme.rs` reads the themes from `theme.css` |
 | `vendor/gpui-component` | GPUI Kit 0.9.1 with the tab patches (D37) |
 | `vendor/gpui-fast` | GPUI 0.1.15 with the zoom (D103) and glyphs the GPU moves (D151) |
-| `vendor/cosmic-text` | GPUI's text library on Linux with the font list kept on disk (D149) |
 | `assets/` | Fonts (OFL, licences beside them), HugeIcons exported to SVG (MIT, `LICENSE-HugeIcons.md`), and the translation services' logos (`logos/` and `icons/*Logo.svg`, from Simple Icons, CC0, and Wikimedia Commons, public domain; the marks belong to their makers) |
 | `fonts.py`, `icons.mjs` | Regenerate the fonts and icons from their npm packages (`package.json`, needs Node and pnpm) |
 | `libmpv-windows.ps1` | Fetches libmpv for a Windows build |

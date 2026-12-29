@@ -1,5 +1,7 @@
 # What the app does, and what it still lacks
 
+> **Fork platform scope:** Windows 10/11 x64 only. The upstream platform matrix below is historical context retained from the original LiMusic native app; it does not describe platforms built, tested or distributed by this fork. Current fork-specific requirements are in [Fork overlay](#fork-overlay-myagosec).
+
 The app (`native/`) next to the Tauri app it replaced in 2.0 (D139 in [DECISIONS.md](DECISIONS.md)).
 What is unchecked here is the work for 2.1 and later, keyboard focus first.
 

@@ -17,10 +17,8 @@ on:
   pull_request:
     branches: [dev]
   workflow_dispatch:
-  workflow_call:
 
-# The workflow's name in the group: called from native-release.yml it runs under that one's name,
-# so a push to dev during a release never cancels the release's builds, nor the reverse.
+# Keep this Windows Setup pipeline independent from non-product release automation.
 concurrency:
   group: native-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

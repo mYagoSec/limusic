@@ -463,6 +463,30 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 ---
 
+### 2026-12-29 — Windows root checks green; native Setup pipeline awaiting formatting correction
+
+**CI evidence on commit `38f030a4e71e626a428b55d248d57002d4a60e9b`**
+- `Checks` run `52531887155` completed successfully on `windows-latest`: Windows libmpv import-library setup, `cargo fmt --all --check`, bot scripts, `cargo test --all` and `cargo clippy` all succeeded.
+- `Native app` run `52531887156` stopped at `cargo fmt --check (native)` before compiling the native app. Rustfmt reported one extra blank line between `mod vocals;` and the `KARAOKE` constant doc comment in `native/src/ui/settings/mod.rs`.
+- Since the native workflow stopped at formatting, the NSIS Setup build and install/uninstall smoke job were skipped. No Setup artifact exists from that run.
+
+**Correction in this commit**
+- Remove the extra blank line identified by the Windows rustfmt run.
+- Remove inherited Linux/macOS app build, packaging, karaoke test and release workflows, including the obsolete classic Windows release workflow. The only product CI workflows retained are `checks.yml` and the Windows-only `native.yml`.
+- Remove the unused `workflow_call` entry from `native.yml`; no multi-platform release workflow will call it.
+- Correct root and native READMEs to state the Windows 10/11 x64 target and Setup `.exe` only, and clarify that the old cross-platform parity matrix is historical upstream context.
+
+**Not done / not claimed**
+- The native application has not yet compiled on this branch after the Discord URL reference fix.
+- The NSIS installer and Windows install/uninstall canary test have not yet run.
+- No interactive UI, authentication, audio/video playback, long-session or side-by-side test has been performed on the owner's PC.
+
+**Next**
+- Re-run both PR workflows after this commit. Confirm the native Windows test/build, NSIS Setup creation and `windows-installer-smoke` result, and check the root workspace tests again after workflow cleanup.
+- Only after those jobs pass, extract and provide `limusic-native-setup.exe`; never distribute a portable ZIP or another OS package.
+- Keep PR #1 in draft and do not merge without explicit approval.
+
+---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
