@@ -35,7 +35,7 @@ chmod 755 "$app/AppRun"
 # For AppRun's second try, on a system whose mpv is Homebrew's: a link, dangling anywhere else.
 mkdir -p "$app/usr/lib/homebrew"
 ln -s /home/linuxbrew/.linuxbrew/lib/libmpv.so.2 "$app/usr/lib/homebrew/"
-cp "$HERE/limusic-native.desktop" "$app/"
+cp "$HERE/limusic-native.desktop" "$app/limusic-myagosec.desktop"
 cp "$HERE/../../../assets/icons/128x128@2x.png" "$app/limusic-myagosec.png"
 ln -s limusic-myagosec.png "$app/.DirIcon"
 
