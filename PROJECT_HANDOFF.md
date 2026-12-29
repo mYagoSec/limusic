@@ -407,7 +407,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Branch `work/continuity-handoff`, HEAD `318e23164d7b01807a7e93ba9f729c514a01463d`.
 - Comparação com `dev`: 55 commits à frente, 0 atrás; 29 arquivos alterados.
 - PR #1 continua aberto, em draft, base `dev`, sem merge.
-- O status do commit não publica checks e a consulta de execuções por `push` retornou zero runs. Não foi possível acionar `workflow_dispatch` pelo conector GitHub disponível nesta sessão.
+- O status do commit não publica checks. Depois do commit de auditoria `9353e62c70f0f886e78160fb2f308a965a8ef021`, a consulta de execuções por `push` no SHA e a listagem de runs da branch continuaram retornando zero. Os três workflows contêm gatilhos para `work/**` e `workflow_dispatch`, mas nenhum deles foi iniciado; o conector disponível não expõe uma ação de dispatch.
 
 **Revisão retomada**
 - Reabertos `native/AGENTS.md`, `native/README.md`, `native/PARITY.md`, `native/SCREENS.md`, `native/DECISIONS.md` e `docs/cloud-analysis/PROJECT_DIRECTION_1.md`; o código foi conferido contra as decisões e os critérios, sem confiar apenas neste log.
@@ -426,7 +426,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Não mesclar o PR sem aprovação explícita.
 
 **Próximo ponto**
-- Usar o push deste commit como nova verificação de que os workflows configurados para `work/**` realmente iniciam. Consultar os runs do novo HEAD; se continuarem ausentes, o bloqueio é a ativação/permissão de Actions no repositório e precisa de intervenção pela interface do GitHub ou execução local.
+- Verificar, pela interface do GitHub, se Actions está habilitado para este fork e disparar `Checks`, `Native app` e `Native app (macOS)` com `Run workflow` selecionando `work/continuity-handoff`; a API confirmou que o push `9353e62` não criou runs. A causa exata permanece desconhecida. Alternativamente, executar os comandos de `native/README.md` em clone local.
 - Se houver runs, examinar cada job/log e corrigir falhas concretas antes de qualquer avanço para a Etapa 1.
 
 ---
