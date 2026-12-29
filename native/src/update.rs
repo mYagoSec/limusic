@@ -1,9 +1,6 @@
-//! The app updates itself (D86, D87, D142). A beta is a prerelease of its own (`native-v<version>`), a
-//! stable release is GitHub's Latest (`v<version>`), and the permanent `native` prerelease holds the
-//! channel's `latest.json`, and `beta.json` for who asked for betas (D195), in the Tauri updater's format and signed with its key. The release workflow
-//! (`.github/workflows/native-release.yml`) ships each system's installer, and an update arrives in
-//! the shape the copy was installed in: on Linux the AppImage, renamed over the running one; on
-//! macOS the `.app`, swapped whole; on Windows the setup, run silently once this copy has quit.
+//! Update/install machinery inherited from the native LiMusic app (D86, D87, D142).
+//! This fork's network updater is fail-closed: it is unavailable until its own release
+//! manifest and public signing key are supplied at build time. Never fall back to upstream releases.
 //!
 //! On Linux and macOS the new copy is started before this one quits and waits for it to exit
 //! (`wait_for_parent`); on Windows the setup waits, installs, and starts it.
@@ -195,7 +192,10 @@ fn native_notes(list: &serde_json::Value) -> Vec<Notes> {
 }
 
 fn user_agent() -> String {
-    format!("LiMusicFork/{} (https://github.com/mYagoSec/limusic)", env!("CARGO_PKG_VERSION"))
+    format!(
+        "LiMusicFork/{} (https://github.com/mYagoSec/limusic)",
+        env!("CARGO_PKG_VERSION")
+    )
 }
 
 /// Checks only a manifest configured by this fork's own release build.
@@ -760,7 +760,10 @@ mod tests {
     fn signatures_are_checked() {
         assert_eq!(verify(PAYLOAD, TEST_SIG, TEST_KEY), Ok(()));
         assert!(verify(b"limusic update tesT", TEST_SIG, TEST_KEY).is_err(), "changed bytes");
-        assert!(verify(PAYLOAD, TEST_SIG, "not a valid minisign key").is_err(), "another key");
+        assert!(
+            verify(PAYLOAD, TEST_SIG, "not a valid minisign key").is_err(),
+            "another key"
+        );
         assert!(verify(PAYLOAD, "not base64", TEST_KEY).is_err());
         // The test key parses; production keys are supplied only by the fork's release configuration.
         assert!(base64::engine::general_purpose::STANDARD.decode(TEST_KEY).is_ok());
