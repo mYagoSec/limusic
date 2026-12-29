@@ -16,11 +16,24 @@ use std::time::Duration;
 
 use base64::Engine as _;
 
-/// The channel's manifest: the `native` prerelease, moved to each release as it is published. Not
-/// the Latest release's own `latest.json`: that one is the classic app's (D142).
-const MANIFEST: &str = "https://github.com/SimoHypers/limusic/releases/download/native/latest.json";
-/// The Tauri app's updater key: every Limusic build is signed with it.
-const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk0MENDMzA1NUFGMDI0NTQKUldSVUpQQmFCY01NbENPbW9XOTRvVU9YQ2lCQytOU2RyeDhHNFhkWHlNc1dITkFmbkd1ZTBlM1gK";
+/// Fork-owned update configuration. Empty by default: never query or install upstream releases.
+const MANIFEST: &str = match option_env!("LIMUSIC_FORK_UPDATE_MANIFEST") {
+    Some(value) => value,
+    None => "",
+};
+const PUBKEY: &str = match option_env!("LIMUSIC_FORK_UPDATE_PUBKEY") {
+    Some(value) => value,
+    None => "",
+};
+
+const fn updater_configured(manifest: &str, key: &str) -> bool {
+    !manifest.is_empty() && !key.is_empty()
+}
+
+/// Automatic updates remain unavailable until this fork has its own manifest and signing key.
+pub const ENABLED: bool = updater_configured(MANIFEST, PUBKEY);
+/// The original Tauri app is not a valid handoff target for this fork.
+pub const CLASSIC_HANDOFF_ENABLED: bool = false;
 /// Beside the AppImage or the `.app`, what the update is written or unpacked into before the swap.
 #[cfg_attr(windows, allow(dead_code))]
 const NEW: &str = ".limusic-new";
@@ -29,11 +42,8 @@ const NEW: &str = ".limusic-new";
 const OLD: &str = ".limusic-old";
 /// Set on the copy `relaunch` starts.
 const RELAUNCH: &str = "LIMUSIC_RELAUNCH";
-/// The classic (Tauri) app's own channel: its latest release, under the bare `<os>-<arch>` keys.
-const CLASSIC_MANIFEST: &str =
-    "https://github.com/SimoHypers/limusic/releases/latest/download/latest.json";
-/// The classic app's downloads, for a copy that cannot put it in its own place.
-pub const CLASSIC_PAGE: &str = "https://github.com/SimoHypers/limusic/releases/latest";
+/// Manual releases for this fork. The original project's classic app is not a valid fallback.
+pub const CLASSIC_PAGE: &str = "https://github.com/mYagoSec/limusic/releases";
 /// The shared row the classic app reads at its start to hand its launches to this app (D119):
 /// written by its Try the new Limusic, deleted by Back to the classic app.
 pub const FRONT_KEY: &str = "native_front";
@@ -72,7 +82,7 @@ impl Update {
 /// A beta's tag is `native-v<version>`, a stable release's `v<version>` (native-release.yml).
 pub fn release_page(version: &str) -> String {
     let kind = if version.contains('-') { "native-v" } else { "v" };
-    format!("https://github.com/SimoHypers/limusic/releases/tag/{kind}{version}")
+    format!("https://github.com/mYagoSec/limusic/releases/tag/{kind}{version}")
 }
 
 /// The version a release's tag names, when it is one of this app's: the classic app's end at 1.x.
@@ -148,7 +158,7 @@ pub async fn release_notes(need: Option<String>) -> Result<Vec<Notes>, String> {
     // shortcut: one page, GitHub's largest (100), shared with the Tauri app's releases and RCs; the
     // oldest previews drop off it in time. Page through if older notes are ever missed.
     let body = limusic_core::http::client()
-        .get("https://api.github.com/repos/SimoHypers/limusic/releases?per_page=100")
+        .get("https://api.github.com/repos/mYagoSec/limusic/releases?per_page=100")
         .header("User-Agent", user_agent())
         .header("Accept", "application/vnd.github+json")
         .timeout(Duration::from_secs(20))
@@ -185,13 +195,18 @@ fn native_notes(list: &serde_json::Value) -> Vec<Notes> {
 }
 
 fn user_agent() -> String {
-    format!("Limusic/{} (https://github.com/SimoHypers/limusic)", env!("CARGO_PKG_VERSION"))
+    format!("LiMusicFork/{} (https://github.com/mYagoSec/limusic)", env!("CARGO_PKG_VERSION"))
 }
 
-/// Asks the channel, and with `beta` its list of betas too. `LIMUSIC_UPDATE_MANIFEST` points it
-/// elsewhere for a test; the signature is still checked against the real key.
+/// Checks only a manifest configured by this fork's own release build.
 pub async fn check(beta: bool) -> Result<Option<Update>, String> {
-    let url = std::env::var("LIMUSIC_UPDATE_MANIFEST").unwrap_or_else(|_| MANIFEST.into());
+    if !ENABLED {
+        return Ok(None);
+    }
+    let url = std::env::var("LIMUSIC_FORK_UPDATE_MANIFEST").unwrap_or_else(|_| MANIFEST.into());
+    if url.trim().is_empty() {
+        return Ok(None);
+    }
     let (current, platform) = (env!("CARGO_PKG_VERSION"), platform());
     let stable = pick(&fetch(&url).await?, current, &platform);
     if !beta {
@@ -225,14 +240,9 @@ fn newest(
     }
 }
 
-/// The classic app's newest release for this system, older than this build by design: Back to the
-/// classic app takes whatever its channel names.
+/// Switching to the original classic app is deliberately disabled in this fork.
 pub async fn classic() -> Result<Update, String> {
-    let os = match std::env::consts::OS {
-        "macos" => "darwin",
-        os => os,
-    };
-    entry(&fetch(CLASSIC_MANIFEST).await?, &format!("{os}-{}", std::env::consts::ARCH))
+    Err("Switching to the original LiMusic app is disabled in this fork.".into())
 }
 
 async fn fetch(manifest: &str) -> Result<serde_json::Value, String> {
@@ -278,13 +288,8 @@ pub async fn download(update: &Update, progress: &AtomicU32) -> Result<Vec<u8>, 
     Ok(body)
 }
 
-/// The real key, or in a debug build `LIMUSIC_UPDATE_PUBKEY`, to test the whole flow against a
-/// manifest signed with a throwaway key.
+/// The public key configured for this fork's own release channel.
 fn pubkey() -> String {
-    #[cfg(debug_assertions)]
-    if let Ok(key) = std::env::var("LIMUSIC_UPDATE_PUBKEY") {
-        return key;
-    }
     PUBKEY.to_owned()
 }
 
@@ -755,11 +760,19 @@ mod tests {
     fn signatures_are_checked() {
         assert_eq!(verify(PAYLOAD, TEST_SIG, TEST_KEY), Ok(()));
         assert!(verify(b"limusic update tesT", TEST_SIG, TEST_KEY).is_err(), "changed bytes");
-        assert!(verify(PAYLOAD, TEST_SIG, PUBKEY).is_err(), "another key");
+        assert!(verify(PAYLOAD, TEST_SIG, "not a valid minisign key").is_err(), "another key");
         assert!(verify(PAYLOAD, "not base64", TEST_KEY).is_err());
-        // The real key parses.
-        assert!(base64::engine::general_purpose::STANDARD.decode(PUBKEY).is_ok());
+        // The test key parses; production keys are supplied only by the fork's release configuration.
+        assert!(base64::engine::general_purpose::STANDARD.decode(TEST_KEY).is_ok());
     }
+    #[test]
+    fn updater_requires_fork_owned_manifest_and_key() {
+        assert!(!updater_configured("", ""));
+        assert!(!updater_configured("https://example.test/latest.json", ""));
+        assert!(!updater_configured("", "public-key"));
+        assert!(updater_configured("https://example.test/latest.json", "public-key"));
+    }
+
 
     #[test]
     fn picks_only_a_newer_build_for_this_system() {
@@ -802,7 +815,7 @@ mod tests {
         let unread = offer(Ok(Some(up("2.0.2"))), Err("404".into()));
         assert_eq!(unread.as_deref(), Some("2.0.2"), "no list of betas yet");
         assert!(newest(Err("offline".into()), Err("offline".into())).is_err());
-        let beside = beta_manifest(MANIFEST);
+        let beside = beta_manifest("https://example.test/releases/download/native/latest.json");
         assert!(beside.ends_with("/releases/download/native/beta.json"), "{beside}");
     }
 
