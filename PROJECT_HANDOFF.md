@@ -487,6 +487,36 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Keep PR #1 in draft and do not merge without explicit approval.
 
 ---
+### 2026-12-29 — Windows build succeeded; NSIS step exposed CRLF version-parser bug
+
+**CI evidence**
+- Native run: https://github.com/mYagoSec/limusic/actions/runs/52534508993
+- Windows native job completed successfully through:
+  - `cargo fmt --check (native)`
+  - `cargo test (native)`
+  - `cargo test (karaoke)`
+  - `Build limusic-login`
+  - `Build limusic-native`
+  - Windows import-table check
+  - Packaging the Windows binary folder and uploading `limusic-native-windows`.
+- The dependent `windows-setup` job downloaded that build, installed NSIS 3.13.0, then failed in version extraction before invoking makensis: `Could not read native/Cargo.toml version`.
+- Cause: GitHub's Windows checkout has CRLF line endings; the PowerShell multiline regex used a strict end anchor immediately after the closing quote and did not allow the carriage return.
+
+**Correction in this commit**
+- Change the NSIS workflow's version parser to accept optional `\r` at the end of the manifest line and capture the version through the regex Match object.
+- The native executable and test binaries built successfully; this correction only affects Setup packaging.
+
+**Not done / not claimed**
+- No Setup `.exe` was created in run `52534508993`; the install/uninstall smoke test was skipped.
+- The corrected NSIS workflow must pass in a new PR run before the installer is considered ready.
+- User-machine UI, sign-in, playback and side-by-side tests remain pending.
+
+**Next**
+- Verify the new run gets through NSIS creation and `windows-installer-smoke`.
+- If all jobs pass, extract only `limusic-native-setup.exe` from the artifact and ask the owner to test it on Windows. Keep the PR in draft and do not merge.
+
+---
+
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.

@@ -160,8 +160,40 @@ jobs:
           }
 
           $cargo = Get-Content native/Cargo.toml -Raw
-          if ($cargo -notmatch '(?m)^version = "([^"]+)"$') { throw "Could not read native/Cargo.toml version" }
-          $version = $Matches[1]
+          # Windows checkouts use CRLF; allow the carriage return before the line ending.
+          $versionMatch = [regex]::Match($cargo, '(?m)^version = "([^"]+)"\r?          $source = (Resolve-Path build).Path
+          $icon = (Resolve-Path assets/icons/icon.ico).Path
+          $output = Join-Path (Get-Location).Path "limusic-native-setup.exe"
+
+          & $makensis -V2 "-DVERSION=$version" "-DSRC=$source" "-DICON=$icon" "-DOUT=$output" "native/packaging/windows/installer.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "NSIS failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $output)) { throw "NSIS did not create limusic-native-setup.exe" }
+          Get-Item -LiteralPath $output | Format-List FullName,Length
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: limusic-native-windows-setup
+          path: limusic-native-setup.exe
+          retention-days: 14
+
+  windows-installer-smoke:
+    needs: windows-setup
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: limusic-native-windows-setup
+          path: setup
+
+      - name: Install, self-check, uninstall and preserve upstream canaries
+        shell: pwsh
+        run: ./scripts/test-windows-setup.ps1 -SetupPath "setup/limusic-native-setup.exe"
+)
+          if (-not $versionMatch.Success) { throw "Could not read native/Cargo.toml version" }
+          $version = $versionMatch.Groups[1].Value
           $source = (Resolve-Path build).Path
           $icon = (Resolve-Path assets/icons/icon.ico).Path
           $output = Join-Path (Get-Location).Path "limusic-native-setup.exe"
