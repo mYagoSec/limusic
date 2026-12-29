@@ -191,4 +191,10 @@ mod tests {
         std::fs::write(&file, b"not a video; path validation only").unwrap();
         assert_eq!(canonical_local_file(&file).unwrap(), file.canonicalize().unwrap());
     }
+    #[test]
+    fn initializes_as_a_muted_and_paused_instance() {
+        let player = LoopPlayer::new().expect("create the independent silent mpv instance");
+        assert!(player.mpv.get_property::<bool>("pause").expect("pause property is readable"));
+        assert!(player.mpv.get_property::<bool>("mute").expect("mute property is readable"));
+    }
 }

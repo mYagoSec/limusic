@@ -682,6 +682,23 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - As duas linhas foram alinhadas à saída exata do formatador; a nova execução é a referência para validar o protótipo.
 
 ---
+
+### 2026-12-29 — CI completa do protótipo `LoopPlayer` e teste real de inicialização
+
+**Validação concluída no commit `f8e3a5aabb931617c4e60f353ddb57620daa005e`**
+- `Checks` run `52625293955`: sucesso. Passaram `cargo fmt --all --check`, scripts, `cargo test --all` (incluindo testes do Scrobbler e validação de caminhos do LoopPlayer), `cargo check -p player --examples` e `cargo clippy`.
+- `Native app` run `52625293952`: sucesso nos três jobs. `windows`: formato nativo, `cargo test (native)`, `cargo test (karaoke)`, build de `limusic-login` e `limusic-native`, import-table check, package e upload; `windows-setup`: NSIS Setup criado e enviado; `windows-installer-smoke`: instalação, self-check, desinstalação e preservação dos canários upstream passaram.
+- Artefato runtime `limusic-native-windows`: ID `18191121176`, 108.415.608 bytes, expira em `2027-01-12T22:40:57Z`. Setup `limusic-native-windows-setup`: ID `18190023322`, 75.657.347 bytes, expira em `2027-01-12T22:46:10Z`. São artefatos temporários de CI, não Releases nem instaladores assinados.
+- O PR #1 continua aberto em draft, sem merge. A aprovação da CI não substitui a regressão manual em Windows 10/11 do vídeo musical/crossfade/teatro nem o teste real de MP4 local.
+
+**Teste adicional de inicialização incluído neste commit**
+- `crates/player/src/loops.rs`: novo teste `initializes_as_a_muted_and_paused_instance` cria o MPV independente e lê as propriedades `pause` e `mute`, confirmando ambas ativas sem abrir mídia ou criar contexto de renderização.
+- Esse teste ainda precisa passar na próxima execução de `Checks` e `Native app`; o resultado verde do commit `f8e3a5a` não o cobre.
+
+**Próximo ponto**
+- Validar esse smoke test na CI; em seguida preparar a execução local com MP4 e a matriz V1 (GL/software × hwdec on/off). Não escolher backend com base no runner virtual do GitHub.
+
+---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
