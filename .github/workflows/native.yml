@@ -126,8 +126,7 @@ jobs:
           path: limusic-native/
           retention-days: 14
 
-  # The setup, made on Linux from the Windows build with Ubuntu's NSIS (native/packaging/windows).
-  # NSIS packaging is performed on Windows too: the fork's CI has no Linux/macOS runners.
+  # Build the only distributable (NSIS Setup.exe) on a Windows runner; no other OS builds exist.
   windows-setup:
     needs: windows
     runs-on: windows-latest
@@ -193,4 +192,4 @@ jobs:
 
       - name: Install, self-check, uninstall and preserve upstream canaries
         shell: pwsh
-        run: ./scripts/test-windows-setup.ps1 -SetupPath "setup/limusic-native-setup.exe"
+        run: ./.github/scripts/test-windows-setup.ps1 -SetupPath "setup/limusic-native-setup.exe"

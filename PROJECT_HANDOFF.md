@@ -549,6 +549,28 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 ---
 
+### 2026-12-29 — Setup.exe gerado; smoke test encontrou apenas caminho incorreto do script
+
+**Evidência no HEAD `df87726b319698bb3871eac890d9fc661bea8640`**
+- Run `Checks` `52542550549` terminou com sucesso no Windows.
+- Run `Native app` `52542550596`: job principal Windows passou em `cargo fmt`, testes nativos, testes de karaokê, build de `limusic-login` e `limusic-native`, verificação da tabela de imports e empacotamento.
+- `windows-setup` também passou: NSIS 3.13.0 gerou e publicou o artifact `limusic-native-windows-setup` (75.673.513 bytes). Portanto, um Setup.exe real foi produzido pelo CI.
+- Única falha restante: `windows-installer-smoke` não chegou a iniciar o teste. O workflow chamava `./scripts/test-windows-setup.ps1`, mas o arquivo está em `.github/scripts/test-windows-setup.ps1`. O PowerShell reportou que o comando não foi encontrado; não é uma falha do instalador nem do teste em si.
+
+**Correção neste commit**
+- Apontar o job para `./.github/scripts/test-windows-setup.ps1` (localização efetiva do script).
+- Limpar comentário antigo do job NSIS que ainda mencionava empacotamento Linux, embora toda a operação seja Windows-only.
+
+**Não feito / não alegar**
+- O smoke test de instalação, `--self-check`, desinstalação e preservação dos canários upstream ainda não executou; permanece sem resultado.
+- Não distribuir o Setup gerado antes de o smoke test passar. O artifact é válido como produto de build, mas ainda não está qualificado pela validação de instalação/desinstalação.
+- O teste manual no Windows do responsável (primeiro start, login, áudio/vídeo, teclas multimídia e uso prolongado) continua pendente.
+
+**Próximo**
+- Confirmar nova execução de `Checks` e `Native app` no HEAD deste commit. Esperado: build/Setup continuam verdes e `windows-installer-smoke` executa o script em `.github/scripts/` e termina em sucesso.
+- Só então extrair e entregar o executável `limusic-native-setup.exe`; manter PR #1 em draft e não mesclar sem aprovação explícita.
+
+---
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
