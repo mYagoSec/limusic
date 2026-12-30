@@ -33,9 +33,7 @@ struct ProcessMetrics {
 fn process_metrics() -> Option<ProcessMetrics> {
     use std::mem::size_of;
     use windows::Win32::Foundation::FILETIME;
-    use windows::Win32::System::ProcessStatus::{
-        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
-    };
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
     fn filetime_ticks(value: FILETIME) -> u64 {
@@ -92,10 +90,12 @@ fn signed_mib_delta(current: u64, baseline: Option<u64>) -> String {
     }
 }
 
-fn cpu_percent_of_one_core(previous: ProcessMetrics, current: ProcessMetrics, elapsed: Duration) -> f64 {
-    let cpu_delta = current
-        .cpu_time_100ns
-        .saturating_sub(previous.cpu_time_100ns) as f64;
+fn cpu_percent_of_one_core(
+    previous: ProcessMetrics,
+    current: ProcessMetrics,
+    elapsed: Duration,
+) -> f64 {
+    let cpu_delta = current.cpu_time_100ns.saturating_sub(previous.cpu_time_100ns) as f64;
     cpu_delta / FILETIME_TICKS_PER_SECOND / elapsed.as_secs_f64().max(f64::EPSILON) * 100.0
 }
 
@@ -295,9 +295,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "delivered frames: {delivered_frames}; delivered FPS: {delivered_fps:.2}; \
              sample: {:.2}s; last frame: {size:?}; hwdec-current: {active_decoder}{}",
             elapsed.as_secs_f64(),
-            process_report
-                .map(|report| format!("; {report}"))
-                .unwrap_or_default()
+            process_report.map(|report| format!("; {report}")).unwrap_or_default()
         );
     }
 
