@@ -18,6 +18,7 @@ const USAGE: &str = concat!(
     "usage: loop_video <local-file.mp4> [seconds] [--renderer auto|gl|software] ",
     "[--hwdec auto-safe|off]"
 );
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, message.into())
@@ -92,9 +93,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let deadline = Instant::now().checked_add(Duration::from_secs(seconds)).ok_or_else(|| {
-        io::Error::new(ErrorKind::InvalidInput, "duration is too large")
-    })?;
+    if seconds == 0 {
+        return Err(invalid("duration must be greater than zero").into());
+    }
 
     let player = LoopPlayer::with_hwdec(hwdec)?;
     let frames_seen = Arc::new(AtomicU64::new(0));
@@ -118,7 +119,35 @@ fn main() -> Result<(), Box<dyn Error>> {
         "Playing {path} muted, looping locally at 720x720; renderer={render_mode:?}, hwdec={}.",
         hwdec.label()
     );
-    let mut sample_started = Instant::now();
+    println!(
+        "Waiting up to {:.0}s for the first rendered frame before measuring.",
+        FIRST_FRAME_TIMEOUT.as_secs_f64()
+    );
+
+    let first_frame_deadline = Instant::now() + FIRST_FRAME_TIMEOUT;
+    while frames_seen.load(Ordering::Relaxed) == 0 {
+        if let Some(error) = frames.renderer_error() {
+            frames.show(None);
+            thread::sleep(Duration::from_secs(6));
+            let _ = player.stop();
+            return Err(invalid(format!("video renderer failed: {error}")).into());
+        }
+        if Instant::now() >= first_frame_deadline {
+            frames.show(None);
+            thread::sleep(Duration::from_secs(6));
+            let _ = player.stop();
+            return Err(invalid("no video frames were delivered within 30 seconds").into());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    // Exclude MPV startup and first-frame initialization from the steady-state measurement.
+    frames_seen.store(0, Ordering::Relaxed);
+    let sample_started = Instant::now();
+    let deadline = sample_started.checked_add(Duration::from_secs(seconds)).ok_or_else(|| {
+        io::Error::new(ErrorKind::InvalidInput, "duration is too large")
+    })?;
+    let mut sample_started = sample_started;
 
     while Instant::now() < deadline {
         thread::sleep(Duration::from_secs(1));
