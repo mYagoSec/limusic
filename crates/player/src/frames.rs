@@ -1429,7 +1429,7 @@ mod tests {
 #[cfg(test)]
 mod renderer_failure_tests {
     use super::{FrameRenderMode, FrameSource, Shared, renderer_failed};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::thread::ThreadId;
     use std::time::Duration;
