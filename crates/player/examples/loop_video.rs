@@ -1,14 +1,23 @@
-//! Local, muted loop-video smoke test:
-//! `cargo run -p player --example loop_video -- <local-file.mp4> [seconds]`
-//! Defaults to one hour. It prints the frames received each second and then releases the renderer.
+//! Local, muted loop-video smoke/benchmark:
+//! cargo run -p player --example loop_video -- <local-file.mp4> [seconds]
+//!   [--renderer auto|gl|software] [--hwdec on|off]
+//! Defaults to one hour, automatic rendering and MPV's auto-safe hardware decoder.
+//! V1 matrix: renderer gl/software x hwdec on/off. Strict modes never silently fall back.
 
 use std::error::Error;
+use std::io::{self, ErrorKind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use player::LoopPlayer;
+use player::{FrameRenderMode, LoopHwdec, LoopPlayer};
+
+const USAGE: &str = "usage: loop_video <local-file.mp4> [seconds] [--renderer auto|gl|software] [--hwdec on|off]";
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(ErrorKind::InvalidInput, message.into())
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt()
@@ -18,24 +27,65 @@ fn main() -> Result<(), Box<dyn Error>> {
         .init();
 
     let mut args = std::env::args().skip(1);
-    let path = args.next().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "usage: loop_video <local-file.mp4> [seconds]",
-        )
-    })?;
-    let seconds = args.next().map(|value| value.parse::<u64>()).transpose()?.unwrap_or(3600);
+    let Some(path) = args.next() else {
+        return Err(invalid(USAGE).into());
+    };
+    if path == "--help" || path == "-h" {
+        println!("{USAGE}");
+        return Ok(());
+    }
+
+    let mut seconds = 3600_u64;
+    let mut seconds_seen = false;
+    let mut render_mode = FrameRenderMode::Auto;
+    let mut hwdec = LoopHwdec::AutoSafe;
+
+    while let Some(argument) = args.next() {
+        match argument.as_str() {
+            "--help" | "-h" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            "--renderer" => {
+                let value = args.next().ok_or_else(|| invalid("--renderer requires auto, gl or software"))?;
+                render_mode = match value.as_str() {
+                    "auto" => FrameRenderMode::Auto,
+                    "gl" | "opengl" => FrameRenderMode::OpenGl,
+                    "software" | "sw" => FrameRenderMode::Software,
+                    _ => return Err(invalid(format!("unknown renderer '{value}' (expected auto, gl or software)")).into()),
+                };
+            }
+            "--hwdec" => {
+                let value = args.next().ok_or_else(|| invalid("--hwdec requires on or off"))?;
+                hwdec = match value.as_str() {
+                    "on" => LoopHwdec::AutoSafe,
+                    "off" => LoopHwdec::Disabled,
+                    _ => return Err(invalid(format!("unknown --hwdec value '{value}' (expected on or off)")).into()),
+                };
+            }
+            value if value.starts_with('-') => {
+                return Err(invalid(format!("unknown option '{value}'. {USAGE}")).into());
+            }
+            value if !seconds_seen => {
+                seconds = value.parse::<u64>()?;
+                seconds_seen = true;
+            }
+            value => return Err(invalid(format!("unexpected argument '{value}'. {USAGE}")).into()),
+        }
+    }
+
     let deadline = Instant::now().checked_add(Duration::from_secs(seconds)).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "duration is too large")
+        io::Error::new(ErrorKind::InvalidInput, "duration is too large")
     })?;
 
-    let player = LoopPlayer::new()?;
+    let player = LoopPlayer::with_hwdec(hwdec)?;
     let frames_seen = Arc::new(AtomicU64::new(0));
     let frame_size = Arc::new(Mutex::new(None));
 
     let count = frames_seen.clone();
     let size = frame_size.clone();
-    let frames = player.video_frames(
+    let frames = player.video_frames_with_mode(
+        render_mode,
         None,
         move |frame| {
             count.fetch_add(1, Ordering::Relaxed);
@@ -46,10 +96,19 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     frames.show(Some((720, 720)));
     player.load_file(&path)?;
-    println!("Playing {path} muted, looping locally at a 720×720 target.");
+    println!(
+        "Playing {path} muted, looping locally at 720x720; renderer={render_mode:?}, hwdec={}.",
+        hwdec.label()
+    );
 
     while Instant::now() < deadline {
         thread::sleep(Duration::from_secs(1));
+        if let Some(error) = frames.renderer_error() {
+            frames.show(None);
+            thread::sleep(Duration::from_secs(6));
+            let _ = player.stop();
+            return Err(invalid(format!("video renderer failed: {error}")).into());
+        }
         let fps = frames_seen.swap(0, Ordering::Relaxed);
         let size = *frame_size.lock().unwrap();
         println!("frames in last second: {fps}; last frame: {size:?}");

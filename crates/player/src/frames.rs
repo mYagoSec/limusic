@@ -43,6 +43,18 @@ const GLOW_EVERY: Duration = Duration::from_millis(250);
 /// How often the video's own size is read again (it only changes with the file).
 const SIZE_EVERY: Duration = Duration::from_secs(2);
 
+/// How the shared video-frame renderer creates its MPV render context.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameRenderMode {
+    /// Try OpenGL first and fall back to MPV's software renderer, matching normal playback.
+    #[default]
+    Auto,
+    /// Require OpenGL. Initialization failure is reported instead of silently measuring software.
+    OpenGl,
+    /// Skip GL initialization and require MPV's software render API.
+    Software,
+}
+
 /// One picture of the video: BGRA, rows top first, every alpha 255.
 pub struct VideoFrame {
     pub width: u32,
@@ -96,6 +108,7 @@ pub struct VideoFrames {
 
 struct Shared {
     source: Arc<dyn FrameSource>,
+    render_mode: FrameRenderMode,
     /// `(wayland, pointer)`: the window's display connection, for VA-API.
     display: Option<(bool, usize)>,
     on_frame: Sink,
@@ -119,6 +132,8 @@ struct Ctl {
     /// The thread has its contexts, so mpv can start a video output.
     ready: bool,
     hidden_at: Option<Instant>,
+    /// Strict test modes expose renderer setup errors to the isolated LoopPlayer example.
+    renderer_error: Option<String>,
 }
 
 impl Shared {
@@ -150,7 +165,13 @@ impl Player {
         on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
         on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
     ) -> VideoFrames {
-        VideoFrames::from_source(self.decks.clone(), display, on_frame, on_glow)
+        VideoFrames::from_source(
+            self.decks.clone(),
+            display,
+            FrameRenderMode::Auto,
+            on_frame,
+            on_glow,
+        )
     }
 }
 
@@ -159,6 +180,7 @@ impl VideoFrames {
     pub(crate) fn from_source(
         source: Arc<dyn FrameSource>,
         display: Option<GlDisplay>,
+        render_mode: FrameRenderMode,
         on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
         on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
     ) -> Self {
@@ -168,6 +190,7 @@ impl VideoFrames {
         });
         let shared = Arc::new(Shared {
             source: source.clone(),
+            render_mode,
             display,
             on_frame: Box::new(on_frame),
             on_glow: Box::new(on_glow),
@@ -198,14 +221,26 @@ impl VideoFrames {
             c.size = size;
             c.hidden_at = size.is_none().then(Instant::now);
             if size.is_some() && !c.running {
+                c.renderer_error = None;
                 let me = s.clone();
-                let spawned =
-                    std::thread::Builder::new().name("mpv-frames".into()).spawn(move || run(me));
-                c.running = spawned.is_ok();
+                match std::thread::Builder::new().name("mpv-frames".into()).spawn(move || run(me)) {
+                    Ok(_) => c.running = true,
+                    Err(error) => {
+                        c.running = false;
+                        c.renderer_error = Some(format!("could not start MPV frame thread: {error}"));
+                    }
+                }
             }
             s.cv.notify_one();
         }
         s.sync_visible();
+    }
+
+    /// A strict renderer setup failure, if the selected mode could not be initialized.
+    ///
+    /// The normal Auto mode keeps its historical fallback behaviour.
+    pub fn renderer_error(&self) -> Option<String> {
+        self.shared.ctl.lock().unwrap().renderer_error.clone()
     }
 
     /// Whether to hand out the glow's small frames.
@@ -218,11 +253,21 @@ impl VideoFrames {
 /// period, contexts down; again if it came back meanwhile.
 fn run(s: Arc<Shared>) {
     loop {
-        let mut out = Out::new(&s);
+        let mut out = match Out::new(&s) {
+            Ok(out) => out,
+            Err(error) => {
+                renderer_failed(&s, error);
+                return;
+            }
+        };
         s.ctl.lock().unwrap().ready = true;
         off_thread(&s, |s| s.sync_visible());
-        out.pump(&s);
+        let result = out.pump(&s);
         drop(out);
+        if let Err(error) = result {
+            renderer_failed(&s, error);
+            return;
+        }
         // glibc keeps what the frames and the contexts freed, and its arenas only shrink from the
         // top: about 40 MB more resident after every video, until exit (measured, D44).
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -237,6 +282,16 @@ fn run(s: Arc<Shared>) {
             return;
         }
     }
+}
+
+/// Record a renderer failure and let the next visible request retry from a clean context.
+fn renderer_failed(s: &Shared, error: String) {
+    tracing::error!(%error, "video frames: requested renderer could not start");
+    let mut c = s.ctl.lock().unwrap();
+    c.renderer_error = Some(error);
+    c.ready = false;
+    c.running = false;
+    s.cv.notify_all();
 }
 
 /// Run `job` on a thread of its own. The render thread never calls mpv outside its render API:
@@ -317,14 +372,25 @@ struct Out {
 }
 
 impl Out {
-    fn new(s: &Shared) -> Self {
-        let gl = match Gl::new() {
-            Ok(gl) => Some(gl),
-            Err(e) => {
-                tracing::warn!(error = %e, "video frames: no GL context, rendering in software");
-                None
-            }
+    fn new(s: &Shared) -> Result<Self, String> {
+        let gl = match s.render_mode {
+            FrameRenderMode::Auto => match Gl::new() {
+                Ok(gl) => Some(gl),
+                Err(error) => {
+                    tracing::warn!(%error, "video frames: no GL context, rendering in software");
+                    None
+                }
+            },
+            FrameRenderMode::OpenGl => Some(Gl::new().map_err(|error| {
+                format!("OpenGL was requested, but its context could not be initialized: {error}")
+            })?),
+            FrameRenderMode::Software => None,
         };
+        tracing::info!(
+            renderer = if gl.is_some() { "opengl" } else { "software" },
+            mode = ?s.render_mode,
+            "video frames: render backend selected"
+        );
         let mut out = Out {
             ctx: [None, None],
             refused: [false; 2],
@@ -333,12 +399,12 @@ impl Out {
             asked: None,
             last_glow: None,
         };
-        out.ensure(s);
-        out
+        out.ensure(s)?;
+        Ok(out)
     }
 
     /// A render context for every source slot that has none yet.
-    fn ensure(&mut self, s: &Shared) {
+    fn ensure(&mut self, s: &Shared) -> Result<(), String> {
         for slot in 0..2 {
             if self.ctx[slot].is_some() || self.refused[slot] {
                 continue;
@@ -368,19 +434,30 @@ impl Out {
                 sys::mpv_render_context_create(&mut ctx, mpv.ctx.as_ptr(), params.as_mut_ptr())
             };
             if err < 0 && self.gl.is_some() {
-                // A context too old for mpv (a generic Windows GL 1.1, say): switch all source
-                // slots to software, dropping their GL contexts before the GL context itself.
-                let error = sys::mpv_error_str(err);
-                tracing::warn!(slot, error, "video frames: mpv refused GL, rendering in software");
+                // Normal playback may fall back to software; strict V1 OpenGL must not.
+                let error = sys::mpv_error_str(err).to_string();
+                if s.render_mode == FrameRenderMode::OpenGl {
+                    return Err(format!("MPV refused the requested OpenGL render context: {error}"));
+                }
+                tracing::warn!(slot, %error, "video frames: mpv refused GL, rendering in software");
                 self.ctx = [None, None];
                 self.gl = None;
                 return self.ensure(s);
             }
             if err < 0 {
-                tracing::warn!(slot, error = sys::mpv_error_str(err), "video frames: no context");
+                let error = sys::mpv_error_str(err).to_string();
+                if s.render_mode != FrameRenderMode::Auto {
+                    return Err(format!("MPV refused the requested render context: {error}"));
+                }
+                tracing::warn!(slot, %error, "video frames: no context");
                 self.refused[slot] = true;
                 continue;
             }
+            tracing::debug!(
+                slot,
+                renderer = if self.gl.is_some() { "opengl" } else { "software" },
+                "video frames: MPV render context created"
+            );
             // SAFETY: `s` outlives every context (see `on_update`).
             unsafe {
                 sys::mpv_render_context_set_update_callback(
@@ -391,11 +468,12 @@ impl Out {
             };
             self.ctx[slot] = Some(Ctx(ctx));
         }
+        Ok(())
     }
 
     /// Wait for something to draw, draw it, hand it over; return once the picture has been off
-    /// screen for [`IDLE_GRACE`].
-    fn pump(&mut self, s: &Arc<Shared>) {
+    /// screen for IDLE_GRACE.
+    fn pump(&mut self, s: &Arc<Shared>) -> Result<(), String> {
         let mut drawn: Option<(u32, u32)> = None;
         // mpv has drawn a frame since the picture last came on screen.
         let mut have = false;
@@ -410,18 +488,24 @@ impl Out {
                     let gone = c.hidden_at.map_or(IDLE_GRACE, |t| t.elapsed());
                     let Some(left) = IDLE_GRACE.checked_sub(gone).filter(|d| !d.is_zero()) else {
                         c.ready = false;
-                        return;
+                        return Ok(());
                     };
                     c = s.cv.wait_timeout(c, left).unwrap().0;
                 }
                 c.dirty = false;
                 (c.size, c.glow)
             };
-            self.ensure(s);
+            self.ensure(s)?;
             let slot = s.source.active_slot();
             let Some(ctx) = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0) else {
                 drawn = size;
                 have = false;
+                if s.render_mode != FrameRenderMode::Auto {
+                    return Err(format!(
+                        "no MPV render context is available for the requested {:?} mode",
+                        s.render_mode
+                    ));
+                }
                 continue;
             };
             // SAFETY: a live context, on its thread.

@@ -9,8 +9,35 @@ use std::sync::Arc;
 
 use libmpv2::Mpv;
 
-use crate::frames::{FrameSource, VideoFrames};
+use crate::frames::{FrameRenderMode, FrameSource, VideoFrames};
 use crate::{ensure_mpv_locale, quoted, GlDisplay, VideoFrame};
+
+/// Hardware-decoder policy for the independent decorative MPV instance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LoopHwdec {
+    /// Preserve the existing MPV auto-safe default.
+    #[default]
+    AutoSafe,
+    /// Disable hardware decoding for the software-decoder V1 comparison.
+    Disabled,
+}
+
+impl LoopHwdec {
+    const fn mpv_option(self) -> &'static str {
+        match self {
+            Self::AutoSafe => "auto-safe",
+            Self::Disabled => "no",
+        }
+    }
+
+    /// A concise label suitable for benchmark output.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AutoSafe => "auto-safe",
+            Self::Disabled => "off",
+        }
+    }
+}
 
 /// Errors from preparing or loading a local loop video.
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +66,14 @@ impl LoopPlayer {
     /// Create the silent local-video player. No file is opened and no decoder runs until loaded
     /// and made visible through [`VideoFrames::show`].
     pub fn new() -> Result<Self, LoopError> {
+        Self::with_hwdec(LoopHwdec::AutoSafe)
+    }
+
+    /// Create the independent player with a selected hardware-decoder policy.
+    ///
+    /// This is exposed for repeatable V1 measurements. Normal application code should keep using
+    /// new(), whose default remains MPV's auto-safe policy.
+    pub fn with_hwdec(hwdec: LoopHwdec) -> Result<Self, LoopError> {
         ensure_mpv_locale();
         let mpv = Mpv::with_initializer(|init| {
             for key in [
@@ -78,7 +113,10 @@ impl LoopPlayer {
         }
         // Hardware decoding is a candidate, not a requirement: unsupported machines must still
         // be able to run the prototype through software decoding.
-        if let Err(error) = mpv.set_property("hwdec", "auto-safe") {
+        if let Err(error) = mpv.set_property("hwdec", hwdec.mpv_option()) {
+            if hwdec == LoopHwdec::Disabled {
+                return Err(error.into());
+            }
             tracing::warn!(%error, "loop video: hardware decoding option was refused; using mpv fallback");
         }
         super::check_certificates(&mpv)?;
@@ -121,8 +159,22 @@ impl LoopPlayer {
         on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
         on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
     ) -> VideoFrames {
+        self.video_frames_with_mode(FrameRenderMode::Auto, display, on_frame, on_glow)
+    }
+
+    /// Create the shared renderer with an explicit backend selection.
+    ///
+    /// OpenGl and Software are strict so a benchmark cannot silently run on a different backend.
+    /// The ordinary video_frames method keeps automatic fallback behaviour.
+    pub fn video_frames_with_mode(
+        &self,
+        render_mode: FrameRenderMode,
+        display: Option<GlDisplay>,
+        on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
+        on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
+    ) -> VideoFrames {
         let source: Arc<dyn FrameSource> = Arc::new(self.clone());
-        VideoFrames::from_source(source, display, on_frame, on_glow)
+        VideoFrames::from_source(source, display, render_mode, on_frame, on_glow)
     }
 }
 
@@ -195,6 +247,21 @@ mod tests {
     fn initializes_as_a_muted_and_paused_instance() {
         let player = LoopPlayer::new().expect("create the independent silent mpv instance");
         assert!(player.mpv.get_property::<bool>("pause").expect("pause property is readable"));
+        assert!(player.mpv.get_property::<bool>("mute").expect("mute property is readable"));
+        assert_eq!(
+            player.mpv.get_property::<String>("hwdec").expect("hwdec property is readable"),
+            "auto-safe"
+        );
+    }
+
+    #[test]
+    fn can_disable_hardware_decoding_for_v1_measurements() {
+        let player = LoopPlayer::with_hwdec(LoopHwdec::Disabled)
+            .expect("create the software-decoding instance");
+        assert_eq!(
+            player.mpv.get_property::<String>("hwdec").expect("hwdec property is readable"),
+            "no"
+        );
         assert!(player.mpv.get_property::<bool>("mute").expect("mute property is readable"));
     }
 }

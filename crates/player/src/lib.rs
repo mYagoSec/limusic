@@ -16,13 +16,13 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 mod video;
 pub use video::{GlDisplay, Thumbnail, VideoRenderer};
 mod frames;
-pub use frames::{VideoFrame, VideoFrames};
+pub use frames::{FrameRenderMode, VideoFrame, VideoFrames};
 
 mod decode;
 pub use decode::decode_to_wav;
 
 mod loops;
-pub use loops::{LoopError, LoopPlayer};
+pub use loops::{LoopError, LoopHwdec, LoopPlayer};
 
 mod eq;
 pub use eq::{spectrum_hz, Band, BandKind, EqCurve, SPECTRUM_BANDS};
