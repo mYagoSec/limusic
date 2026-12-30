@@ -157,9 +157,8 @@ impl LoopPlayer {
         let event_generation = generation.clone();
         let event_expected_path = expected_path.clone();
         let event_shutting_down = shutting_down.clone();
-        let event_thread = std::thread::Builder::new()
-            .name("mpv-loop-events".into())
-            .spawn(move || {
+        let event_thread =
+            std::thread::Builder::new().name("mpv-loop-events".into()).spawn(move || {
                 let mut events = EventContext::new(event_mpv.ctx);
                 events.disable_deprecated_events().ok();
                 while !event_shutting_down.load(Ordering::Acquire) {
@@ -287,7 +286,8 @@ impl FrameSource for LoopPlayer {
     }
 
     fn set_visible(&self, visible: bool) {
-        if let Err(error) = self.inner.mpv.set_property("vid", if visible { "auto" } else { "no" }) {
+        if let Err(error) = self.inner.mpv.set_property("vid", if visible { "auto" } else { "no" })
+        {
             tracing::warn!(%error, visible, "loop video: could not change video visibility");
             return;
         }
@@ -321,12 +321,7 @@ fn publish_loaded_generation(
         return false;
     }
     generation
-        .compare_exchange(
-            expected_epoch,
-            expected_epoch | 1,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        )
+        .compare_exchange(expected_epoch, expected_epoch | 1, Ordering::AcqRel, Ordering::Acquire)
         .is_ok()
 }
 
@@ -409,7 +404,11 @@ mod tests {
     #[test]
     fn initializes_as_a_muted_and_paused_instance() {
         let player = LoopPlayer::new().expect("create the independent silent mpv instance");
-        assert!(player.inner.mpv.get_property::<bool>("pause").expect("pause property is readable"));
+        assert!(player
+            .inner
+            .mpv
+            .get_property::<bool>("pause")
+            .expect("pause property is readable"));
         assert!(player.inner.mpv.get_property::<bool>("mute").expect("mute property is readable"));
         assert!(
             !player
