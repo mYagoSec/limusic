@@ -1869,7 +1869,7 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                             // TrackEnded is sent, so invalidate old callbacks before that event.
                             bump_frame_generation(&decks, deck);
                             Some(PlayerEvent::TrackEnded)
-                        },
+                        }
                         // STOP/QUIT/REDIRECT are deliberate (loadfile replace, shutdown) — ignore.
                         // ERROR never reaches this arm: libmpv2 surfaces end-file-with-error as
                         // Err from wait_event (see below).

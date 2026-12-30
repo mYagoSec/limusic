@@ -68,9 +68,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 };
             }
             "--hwdec" => {
-                let value = args
-                    .next()
-                    .ok_or_else(|| invalid("--hwdec requires auto-safe or off"))?;
+                let value =
+                    args.next().ok_or_else(|| invalid("--hwdec requires auto-safe or off"))?;
                 hwdec = match value.as_str() {
                     "on" | "auto-safe" => LoopHwdec::AutoSafe,
                     "off" => LoopHwdec::Disabled,

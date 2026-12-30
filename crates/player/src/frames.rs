@@ -104,9 +104,7 @@ impl FrameSource for Decks {
     }
 
     fn source_generation(&self, slot: usize) -> u64 {
-        self.frame_generation
-            .get(slot)
-            .map_or(0, |generation| generation.load(Ordering::Acquire))
+        self.frame_generation.get(slot).map_or(0, |generation| generation.load(Ordering::Acquire))
     }
 
     fn set_visible(&self, on: bool) {
@@ -245,9 +243,8 @@ impl VideoFrames {
                     Ok(_) => c.running = true,
                     Err(error) => {
                         c.running = false;
-                        c.renderer_error = Some(format!(
-                            "could not start MPV frame thread: {error}"
-                        ));
+                        c.renderer_error =
+                            Some(format!("could not start MPV frame thread: {error}"));
                     }
                 }
             }
@@ -351,15 +348,9 @@ fn renderer_failed(s: &Arc<Shared>, error: String) {
 
 /// Run `job` on a thread of its own. The render thread never calls mpv outside its render API:
 /// a property call waits on the core, which can be waiting on that thread (render.h, Threading).
-fn off_thread(
-    s: &Arc<Shared>,
-    job: impl FnOnce(&Shared) + Send + 'static,
-) -> std::io::Result<()> {
+fn off_thread(s: &Arc<Shared>, job: impl FnOnce(&Shared) + Send + 'static) -> std::io::Result<()> {
     let s = s.clone();
-    std::thread::Builder::new()
-        .name("mpv-frames-call".into())
-        .spawn(move || job(&s))
-        .map(drop)
+    std::thread::Builder::new().name("mpv-frames-call".into()).spawn(move || job(&s)).map(drop)
 }
 
 /// mpv's render context for one source slot.
@@ -525,7 +516,9 @@ impl Out {
                 // Normal playback may fall back to software; strict V1 OpenGL must not.
                 let error = sys::mpv_error_str(err).to_string();
                 if s.render_mode == FrameRenderMode::OpenGl {
-                    return Err(format!("MPV refused the requested OpenGL render context: {error}"));
+                    return Err(format!(
+                        "MPV refused the requested OpenGL render context: {error}"
+                    ));
                 }
                 tracing::warn!(slot, %error, "video frames: mpv refused GL, rendering in software");
                 self.ctx = [None, None];
@@ -663,14 +656,9 @@ impl Out {
 
     /// `dwidth` x `dheight` of the source slot's video, re-read now and then off this thread; the
     /// last answer meanwhile, none until the first.
-    fn video_size(
-        &mut self,
-        s: &Arc<Shared>,
-        source: FrameSourceToken,
-    ) -> Option<(u32, u32)> {
-        let stale = self
-            .asked
-            .is_none_or(|(last, at)| last != source || at.elapsed() >= SIZE_EVERY);
+    fn video_size(&mut self, s: &Arc<Shared>, source: FrameSourceToken) -> Option<(u32, u32)> {
+        let stale =
+            self.asked.is_none_or(|(last, at)| last != source || at.elapsed() >= SIZE_EVERY);
         if stale && self.claim_video_size_query() {
             self.asked = Some((source, Instant::now()));
             let video = self.video.clone();
@@ -1526,9 +1514,9 @@ mod tests {
 
 #[cfg(test)]
 mod renderer_failure_tests {
-    use super::{FrameRenderMode, FrameSource, Shared, renderer_failed};
+    use super::{renderer_failed, FrameRenderMode, FrameSource, Shared};
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-    use std::sync::{Arc, Condvar, Mutex, mpsc};
+    use std::sync::{mpsc, Arc, Condvar, Mutex};
     use std::thread::ThreadId;
     use std::time::Duration;
 
@@ -1673,9 +1661,8 @@ mod renderer_failure_tests {
 
     #[test]
     fn active_slot_is_rechecked_after_context_retry() {
-        let source: Arc<dyn FrameSource> = Arc::new(SwitchingSlotProbe {
-            calls: AtomicUsize::new(0),
-        });
+        let source: Arc<dyn FrameSource> =
+            Arc::new(SwitchingSlotProbe { calls: AtomicUsize::new(0) });
         let shared = Arc::new(Shared {
             source,
             render_mode: FrameRenderMode::Auto,
@@ -1696,10 +1683,7 @@ mod renderer_failure_tests {
             last_glow: None,
         };
 
-        let error = out
-            .active_context(&shared)
-            .err()
-            .expect("neither test slot has a context");
+        let error = out.active_context(&shared).err().expect("neither test slot has a context");
         assert!(
             error.contains("active source slot 1"),
             "active slot must be re-read after the retry: {error}"
@@ -1734,9 +1718,6 @@ mod renderer_failure_tests {
         };
 
         let error = out.pump(&shared).expect_err("missing active context must fail");
-        assert!(
-            error.contains("active source slot 0"),
-            "unexpected renderer error: {error}"
-        );
+        assert!(error.contains("active source slot 0"), "unexpected renderer error: {error}");
     }
 }

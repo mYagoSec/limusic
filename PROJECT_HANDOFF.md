@@ -988,3 +988,10 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - No caminho de erro fatal do deck ativo (`wait_event` retorna erro para `TrackFailed`/`AudioDeviceLost`), a geração também é invalidada antes de enviar o evento à camada superior.
 - O pré-carregamento automático continua sem invalidar o deck ativo; o quadro da faixa atual permanece enquanto o lookahead abre. Apenas a troca manual invalida o deck de saída antecipadamente.
 - Validação ainda estática; CI, compilação, testes e regressões de vídeo permanecem pendentes.
+---
+
+### 2026-12-30 — alinhamento exigido por rustfmt no Windows
+
+- A execução real de `cargo fmt --all --check` encontrou apenas diferenças de formatação em `loop_video.rs`, `frames.rs` e `lib.rs`; não foi uma falha de compilação nem um erro de teste.
+- Ajustei os trechos listados pelo log do rustfmt 1.101.0/MSVC. Nenhuma lógica adicional foi alterada neste commit.
+- A próxima execução de CI precisa confirmar `cargo fmt --all --check` e avançar para testes/compilação.
