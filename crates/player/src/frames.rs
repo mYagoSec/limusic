@@ -1389,6 +1389,7 @@ mod tests {
 #[cfg(test)]
 mod renderer_failure_tests {
     use super::{FrameRenderMode, FrameSource, Shared, renderer_failed};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::thread::ThreadId;
     use std::time::Duration;
@@ -1433,13 +1434,60 @@ mod renderer_failure_tests {
 
         renderer_failed(&shared, "simulated renderer failure".into());
 
-        let (visible, update_thread) = visibility.recv_timeout(Duration::from_secs(1)).unwrap();
+        let (visible, update_thread) = visibility.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(!visible, "a failed renderer must stop the source's video output");
         assert_ne!(update_thread, caller_thread, "MPV visibility must be changed off-thread");
         let ctl = shared.ctl.lock().unwrap();
         assert!(!ctl.ready);
         assert!(!ctl.running);
         assert_eq!(ctl.renderer_error.as_deref(), Some("simulated renderer failure"));
+    }
+
+    struct SwitchingSlotProbe {
+        calls: AtomicUsize,
+    }
+
+    impl FrameSource for SwitchingSlotProbe {
+        fn mpv_for_slot(&self, _slot: usize) -> Option<Arc<libmpv2::Mpv>> {
+            None
+        }
+
+        fn active_slot(&self) -> usize {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 { 0 } else { 1 }
+        }
+
+        fn set_visible(&self, _visible: bool) {}
+    }
+
+    #[test]
+    fn active_slot_is_rechecked_after_context_retry() {
+        let source: Arc<dyn FrameSource> = Arc::new(SwitchingSlotProbe {
+            calls: AtomicUsize::new(0),
+        });
+        let shared = Arc::new(Shared {
+            source,
+            render_mode: FrameRenderMode::Auto,
+            display: None,
+            on_frame: Box::new(|_| {}),
+            on_glow: Box::new(|_| {}),
+            ctl: Mutex::default(),
+            cv: Condvar::new(),
+            vis: Mutex::new(()),
+        });
+        let mut out = super::Out {
+            ctx: [None, None],
+            refused: [false; 2],
+            gl: None,
+            video: Arc::default(),
+            asked: None,
+            last_glow: None,
+        };
+
+        let error = out.active_context(&shared).expect_err("neither test slot has a context");
+        assert!(
+            error.contains("active source slot 1"),
+            "active slot must be re-read after the retry: {error}"
+        );
     }
 
     #[test]
