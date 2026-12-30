@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
-use libmpv2::events::{Event, EventContext};
 use libmpv2::Mpv;
 
 use crate::frames::{FrameRenderMode, FrameSource, VideoFrames};
@@ -53,6 +53,8 @@ pub enum LoopError {
     Io(#[from] std::io::Error),
     #[error("mpv: {0}")]
     Mpv(#[from] libmpv2::Error),
+    #[error("mpv did not publish a new local-video playlist entry after loadfile")]
+    PlaylistEntryUnavailable,
 }
 
 /// A muted MPV instance for one local video, independent from the music player's audio decks.
@@ -68,9 +70,33 @@ pub struct LoopPlayer {
 struct LoopPlayerInner {
     mpv: Arc<Mpv>,
     generation: Arc<AtomicU64>,
-    expected_path: Arc<Mutex<Option<String>>>,
+    event_state: Arc<Mutex<LoopEventState>>,
     shutting_down: Arc<AtomicBool>,
     event_thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ExpectedLoopFile {
+    epoch: u64,
+    playlist_entry_id: i64,
+}
+
+#[derive(Default)]
+struct LoopEventState {
+    expected: Option<ExpectedLoopFile>,
+    loading_entry_id: Option<i64>,
+}
+
+impl LoopEventState {
+    fn file_loaded(&mut self, generation: &AtomicU64) -> bool {
+        let Some(expected) = self.expected else { return false };
+        publish_loaded_generation(
+            generation,
+            expected.epoch,
+            expected.playlist_entry_id,
+            self.loading_entry_id,
+        )
+    }
 }
 
 impl Drop for LoopPlayerInner {
@@ -150,38 +176,61 @@ impl LoopPlayer {
         super::request_mpv_log(&mpv);
 
         let mpv = Arc::new(mpv);
+        mpv.enable_event(libmpv2::events::mpv_event_id::StartFile)?;
+        mpv.enable_event(libmpv2::events::mpv_event_id::FileLoaded)?;
+        mpv.enable_event(libmpv2::events::mpv_event_id::QueueOverflow)?;
+        mpv.enable_event(libmpv2::events::mpv_event_id::Shutdown)?;
+
         let generation = Arc::new(AtomicU64::new(0));
-        let expected_path = Arc::new(Mutex::new(None));
+        let event_state = Arc::new(Mutex::new(LoopEventState::default()));
         let shutting_down = Arc::new(AtomicBool::new(false));
         let event_mpv = mpv.clone();
         let event_generation = generation.clone();
-        let event_expected_path = expected_path.clone();
+        let event_state_thread = event_state.clone();
         let event_shutting_down = shutting_down.clone();
         let event_thread =
             std::thread::Builder::new().name("mpv-loop-events".into()).spawn(move || {
-                let mut events = EventContext::new(event_mpv.ctx);
-                events.disable_deprecated_events().ok();
+                let ctx = event_mpv.ctx.as_ptr();
                 while !event_shutting_down.load(Ordering::Acquire) {
-                    match events.wait_event(0.1) {
-                        Some(Ok(Event::FileLoaded)) => {
-                            let expected = event_expected_path.lock().unwrap();
-                            let Some(expected) = expected.as_deref() else {
+                    // The event's data pointer remains valid until the next mpv_wait_event call.
+                    let event = unsafe { libmpv2_sys::mpv_wait_event(ctx, 0.1) };
+                    if event.is_null() {
+                        tracing::error!("loop video: MPV returned a null event pointer");
+                        break;
+                    }
+                    let event = unsafe { &*event };
+                    match event.event_id {
+                        libmpv2_sys::mpv_event_id_MPV_EVENT_START_FILE => {
+                            if event.data.is_null() {
+                                event_state_thread.lock().unwrap().loading_entry_id = None;
+                                tracing::warn!(
+                                    "loop video: MPV omitted the START_FILE playlist entry ID"
+                                );
                                 continue;
+                            }
+                            // SAFETY: START_FILE carries mpv_event_start_file for this event.
+                            // Copy the scalar before the next wait_event call.
+                            let entry_id = unsafe {
+                                (*(event.data as *const libmpv2_sys::mpv_event_start_file))
+                                    .playlist_entry_id
                             };
-                            let Ok(loaded) = event_mpv.get_property::<String>("path") else {
-                                continue;
-                            };
-                            let epoch = event_generation.load(Ordering::Acquire);
-                            let _ = publish_loaded_generation(
-                                &event_generation,
-                                epoch,
-                                expected,
-                                &loaded,
+                            event_state_thread.lock().unwrap().loading_entry_id = Some(entry_id);
+                        }
+                        libmpv2_sys::mpv_event_id_MPV_EVENT_FILE_LOADED => {
+                            if event_state_thread.lock().unwrap().file_loaded(&event_generation) {
+                                tracing::debug!("loop video: loaded playlist entry is frame-ready");
+                            }
+                        }
+                        libmpv2_sys::mpv_event_id_MPV_EVENT_QUEUE_OVERFLOW => {
+                            let mut state = event_state_thread.lock().unwrap();
+                            state.expected = None;
+                            state.loading_entry_id = None;
+                            invalidate_generation(&event_generation);
+                            tracing::warn!(
+                                "loop video: MPV event queue overflowed; withholding frames until the next load"
                             );
                         }
-                        Some(Err(error)) => {
-                            tracing::debug!(%error, "loop video: MPV event error");
-                        }
+                        libmpv2_sys::mpv_event_id_MPV_EVENT_SHUTDOWN => break,
                         _ => {}
                     }
                 }
@@ -191,7 +240,7 @@ impl LoopPlayer {
             inner: Arc::new(LoopPlayerInner {
                 mpv,
                 generation,
-                expected_path,
+                event_state,
                 shutting_down,
                 event_thread: Some(event_thread),
             }),
@@ -203,12 +252,18 @@ impl LoopPlayer {
     pub fn load_file(&self, path: impl AsRef<Path>) -> Result<(), LoopError> {
         let path = canonical_local_file(path.as_ref())?;
         let path = path.to_str().ok_or(LoopError::NonUnicodePath)?;
-        let mut expected_path = self.inner.expected_path.lock().unwrap();
-        invalidate_generation(&self.inner.generation);
-        *expected_path = Some(path.to_owned());
+        let mut state = self.inner.event_state.lock().unwrap();
+        // Each load gets a fresh MPV playlist-entry ID, even when it reopens the same path.
+        // Discard any event identity left over from the previous request.
+        state.expected = None;
+        state.loading_entry_id = None;
+        let previous_entry = current_playlist_entry_id(&self.inner.mpv);
+        let epoch = invalidate_generation(&self.inner.generation);
         self.inner.mpv.command("loadfile", &[&quoted(path), "replace"])?;
+        let entry_id = wait_for_new_playlist_entry(&self.inner.mpv, previous_entry)?;
+        state.expected = Some(ExpectedLoopFile { epoch, playlist_entry_id: entry_id });
         self.inner.mpv.set_property("pause", "no")?;
-        drop(expected_path);
+        drop(state);
         Ok(())
     }
 
@@ -233,12 +288,13 @@ impl LoopPlayer {
 
     /// Stop and unload the local file.
     pub fn stop(&self) -> Result<(), LoopError> {
-        let mut expected_path = self.inner.expected_path.lock().unwrap();
+        let mut state = self.inner.event_state.lock().unwrap();
+        state.expected = None;
+        state.loading_entry_id = None;
         invalidate_generation(&self.inner.generation);
-        *expected_path = None;
         self.inner.mpv.command("stop", &[])?;
         self.inner.mpv.set_property("pause", "yes")?;
-        drop(expected_path);
+        drop(state);
         Ok(())
     }
 
@@ -310,14 +366,40 @@ fn invalidate_generation(generation: &AtomicU64) -> u64 {
     generation.load(Ordering::Acquire)
 }
 
-/// Publish FileLoaded only when both the file identity and loading epoch still match.
+/// Read the unique ID of MPV's current playlist entry. The ID changes even when the same path is
+/// loaded again, unlike the path property.
+fn current_playlist_entry_id(mpv: &Mpv) -> Option<i64> {
+    let position = mpv.get_property::<i64>("playlist-current-pos").ok()?;
+    if position < 0 {
+        return None;
+    }
+    let property = format!("playlist/{position}/id");
+    mpv.get_property::<i64>(&property).ok()
+}
+
+/// loadfile returns after it edits the playlist, before the file is necessarily loaded. Wait for
+/// its fresh entry ID so a queued FileLoaded event from the outgoing file cannot match the request.
+fn wait_for_new_playlist_entry(mpv: &Mpv, previous: Option<i64>) -> Result<i64, LoopError> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if let Some(entry_id) = current_playlist_entry_id(mpv) {
+            if Some(entry_id) != previous {
+                return Ok(entry_id);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    Err(LoopError::PlaylistEntryUnavailable)
+}
+
+/// Publish FileLoaded only when the event belongs to the exact playlist entry requested.
 fn publish_loaded_generation(
     generation: &AtomicU64,
     expected_epoch: u64,
-    expected_path: &str,
-    loaded_path: &str,
+    expected_entry_id: i64,
+    loaded_entry_id: Option<i64>,
 ) -> bool {
-    if expected_path != loaded_path || expected_epoch & 1 == 1 {
+    if loaded_entry_id != Some(expected_entry_id) || expected_epoch & 1 == 1 {
         return false;
     }
     generation
@@ -342,22 +424,40 @@ mod epoch_tests {
 
         let first = invalidate_generation(&generation);
         assert_eq!(first, 2);
-        assert!(publish_loaded_generation(&generation, first, "first.mp4", "first.mp4"));
+        let mut state = LoopEventState {
+            expected: Some(ExpectedLoopFile { epoch: first, playlist_entry_id: 101 }),
+            loading_entry_id: None,
+        };
+        state.loading_entry_id = Some(101);
+        assert!(state.file_loaded(&generation));
         assert_eq!(ready_generation(&generation), Some(3));
 
         let second = invalidate_generation(&generation);
+        state.expected = Some(ExpectedLoopFile { epoch: second, playlist_entry_id: 202 });
+        state.loading_entry_id = None;
         assert_eq!(second, 4);
         assert_eq!(ready_generation(&generation), None);
+
+        // A late FileLoaded from the previous request is not accepted, even if the same path
+        // was requested again: MPV gives each playlist entry a unique ID.
+        state.loading_entry_id = Some(101);
         assert!(
-            !publish_loaded_generation(&generation, first, "first.mp4", "first.mp4"),
-            "a late event from the previous file must not ready the new epoch"
+            !state.file_loaded(&generation),
+            "a queued event from the previous playlist entry must not ready the new epoch"
         );
-        assert!(
-            !publish_loaded_generation(&generation, second, "second.mp4", "first.mp4"),
-            "the event must name the file requested for the current epoch"
-        );
-        assert!(publish_loaded_generation(&generation, second, "second.mp4", "second.mp4"));
+
+        // If both old events were still queued when load_file ran, they are consumed in order and
+        // still cannot satisfy the new request.
+        state.loading_entry_id = Some(101);
+        assert!(!state.file_loaded(&generation));
+        state.loading_entry_id = Some(202);
+        assert!(state.file_loaded(&generation));
         assert_eq!(ready_generation(&generation), Some(5));
+
+        state.expected = None;
+        state.loading_entry_id = None;
+        invalidate_generation(&generation);
+        assert_eq!(ready_generation(&generation), None, "stop invalidates the current frame");
 
         invalidate_generation(&generation);
         assert_eq!(ready_generation(&generation), None, "stop invalidates the current frame");
