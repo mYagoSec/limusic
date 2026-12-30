@@ -19,6 +19,85 @@ const USAGE: &str = concat!(
     "[--hwdec auto-safe|off]"
 );
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+const FILETIME_TICKS_PER_SECOND: f64 = 10_000_000.0;
+const MIB: f64 = 1024.0 * 1024.0;
+
+#[derive(Clone, Copy)]
+struct ProcessMetrics {
+    cpu_time_100ns: u64,
+    working_set_bytes: u64,
+    peak_working_set_bytes: u64,
+}
+
+#[cfg(target_os = "windows")]
+fn process_metrics() -> Option<ProcessMetrics> {
+    use std::mem::size_of;
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+
+    fn filetime_ticks(value: FILETIME) -> u64 {
+        (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime)
+    }
+
+    let process = unsafe { GetCurrentProcess() };
+    let mut creation_time = FILETIME::default();
+    let mut exit_time = FILETIME::default();
+    let mut kernel_time = FILETIME::default();
+    let mut user_time = FILETIME::default();
+    unsafe {
+        GetProcessTimes(
+            process,
+            &mut creation_time,
+            &mut exit_time,
+            &mut kernel_time,
+            &mut user_time,
+        )
+    }
+    .ok()?;
+
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    let counter_size = counters.cb;
+    unsafe { GetProcessMemoryInfo(process, &mut counters, counter_size) }.ok()?;
+
+    Some(ProcessMetrics {
+        cpu_time_100ns: filetime_ticks(kernel_time).saturating_add(filetime_ticks(user_time)),
+        working_set_bytes: counters.WorkingSetSize as u64,
+        peak_working_set_bytes: counters.PeakWorkingSetSize as u64,
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn process_metrics() -> Option<ProcessMetrics> {
+    None
+}
+
+fn mib(bytes: u64) -> f64 {
+    bytes as f64 / MIB
+}
+
+fn signed_mib_delta(current: u64, baseline: Option<u64>) -> String {
+    let Some(baseline) = baseline else {
+        return "n/a".into();
+    };
+    if current >= baseline {
+        format!("+{:.1}", mib(current - baseline))
+    } else {
+        format!("-{:.1}", mib(baseline - current))
+    }
+}
+
+fn cpu_percent_of_one_core(previous: ProcessMetrics, current: ProcessMetrics, elapsed: Duration) -> f64 {
+    let cpu_delta = current
+        .cpu_time_100ns
+        .saturating_sub(previous.cpu_time_100ns) as f64;
+    cpu_delta / FILETIME_TICKS_PER_SECOND / elapsed.as_secs_f64().max(f64::EPSILON) * 100.0
+}
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, message.into())
@@ -100,6 +179,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err(invalid("duration is too large").into());
     }
 
+    let process_baseline = process_metrics();
+    if let Some(baseline) = process_baseline {
+        println!(
+            "Process baseline before MPV: working set {:.1} MiB; peak working set {:.1} MiB.",
+            mib(baseline.working_set_bytes),
+            mib(baseline.peak_working_set_bytes)
+        );
+    } else {
+        println!("Process CPU/RAM metrics are unavailable on this platform.");
+    }
+
     let player = LoopPlayer::with_hwdec(hwdec)?;
     let frames_seen = Arc::new(AtomicU64::new(0));
     let frame_size = Arc::new(Mutex::new(None));
@@ -159,6 +249,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err(invalid("duration is too large").into());
     };
     let mut sample_started = sample_started;
+    let mut previous_metrics = process_metrics();
+    let mut cpu_percent_sum = 0.0_f64;
+    let mut cpu_sample_count = 0_u64;
+    let mut peak_cpu_percent = 0.0_f64;
 
     while Instant::now() < deadline {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -176,16 +270,62 @@ fn main() -> Result<(), Box<dyn Error>> {
         let delivered_fps = delivered_frames as f64 / elapsed.as_secs_f64().max(f64::EPSILON);
         let size = *frame_size.lock().unwrap();
         let active_decoder = player.current_hwdec().unwrap_or_else(|| "unavailable".into());
+        let current_metrics = process_metrics();
+        let process_report = match (previous_metrics, current_metrics) {
+            (Some(previous), Some(current)) => {
+                let cpu = cpu_percent_of_one_core(previous, current, elapsed);
+                cpu_percent_sum += cpu;
+                cpu_sample_count += 1;
+                peak_cpu_percent = peak_cpu_percent.max(cpu);
+                Some(format!(
+                    "process CPU: {cpu:.1}% of one core; working set: {:.1} MiB ({} MiB vs start); peak: {:.1} MiB",
+                    mib(current.working_set_bytes),
+                    signed_mib_delta(
+                        current.working_set_bytes,
+                        process_baseline.map(|baseline| baseline.working_set_bytes)
+                    ),
+                    mib(current.peak_working_set_bytes)
+                ))
+            }
+            _ => None,
+        };
+        previous_metrics = current_metrics;
+
         println!(
             "delivered frames: {delivered_frames}; delivered FPS: {delivered_fps:.2}; \
-             sample: {:.2}s; last frame: {size:?}; hwdec-current: {active_decoder}",
-            elapsed.as_secs_f64()
+             sample: {:.2}s; last frame: {size:?}; hwdec-current: {active_decoder}{}",
+            elapsed.as_secs_f64(),
+            process_report
+                .map(|report| format!("; {report}"))
+                .unwrap_or_default()
         );
     }
 
     frames.show(None);
     thread::sleep(Duration::from_secs(6));
     player.stop()?;
+    if let Some(after_release) = process_metrics() {
+        let average_cpu = if cpu_sample_count > 0 {
+            format!("{:.1}%", cpu_percent_sum / cpu_sample_count as f64)
+        } else {
+            "n/a".into()
+        };
+        println!(
+            "V1 process summary: average sampled CPU {average_cpu} of one core; \
+             peak sampled CPU {peak_cpu_percent:.1}%; peak working set {:.1} MiB ({} MiB vs start); \
+             working set after renderer release {:.1} MiB ({} MiB vs start).",
+            mib(after_release.peak_working_set_bytes),
+            signed_mib_delta(
+                after_release.peak_working_set_bytes,
+                process_baseline.map(|baseline| baseline.peak_working_set_bytes)
+            ),
+            mib(after_release.working_set_bytes),
+            signed_mib_delta(
+                after_release.working_set_bytes,
+                process_baseline.map(|baseline| baseline.working_set_bytes)
+            )
+        );
+    }
     println!("Loop test finished; video rendering was hidden and released.");
     Ok(())
 }
