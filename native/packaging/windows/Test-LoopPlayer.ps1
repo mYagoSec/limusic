@@ -21,19 +21,23 @@ if (-not (Test-Path -LiteralPath $diagnostic -PathType Leaf)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($VideoPath)) {
-    Add-Type -AssemblyName System.Windows.Forms
-    $picker = New-Object System.Windows.Forms.OpenFileDialog
-    $picker.Title = 'Choose a local video for the Limusic LoopPlayer test'
-    $picker.Filter = 'Video files (*.mp4;*.mkv;*.mov;*.webm)|*.mp4;*.mkv;*.mov;*.webm|All files (*.*)|*.*'
-    $picker.Multiselect = $false
+    $picker = $null
     try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $picker = New-Object System.Windows.Forms.OpenFileDialog
+        $picker.Title = 'Choose a local video for the Limusic LoopPlayer test'
+        $picker.Filter = 'Video files (*.mp4;*.mkv;*.mov;*.webm)|*.mp4;*.mkv;*.mov;*.webm|All files (*.*)|*.*'
+        $picker.Multiselect = $false
         if ($picker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) {
             Write-Host 'Test cancelled. No files were changed.'
             exit 0
         }
         $VideoPath = $picker.FileName
+    } catch {
+        Write-Warning "The video picker could not open. Paste the full path to a local video file."
+        $VideoPath = (Read-Host 'Video file path').Trim('"')
     } finally {
-        $picker.Dispose()
+        if ($null -ne $picker) { $picker.Dispose() }
     }
 }
 
