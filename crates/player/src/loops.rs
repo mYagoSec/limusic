@@ -93,6 +93,10 @@ impl LoopPlayer {
         // back to an audible player or an external mpv window.
         for (key, value) in [
             ("ytdl", "no"),
+            // A local playlist or reference must not make this decorative player open a URL.
+            // This also disables archive/ordered-chapter references, which the loop player
+            // does not need.
+            ("access-references", "no"),
             ("vid", "no"),
             ("aid", "no"),
             ("ao", "null"),
@@ -257,6 +261,13 @@ mod tests {
         let player = LoopPlayer::new().expect("create the independent silent mpv instance");
         assert!(player.mpv.get_property::<bool>("pause").expect("pause property is readable"));
         assert!(player.mpv.get_property::<bool>("mute").expect("mute property is readable"));
+        assert!(
+            !player
+                .mpv
+                .get_property::<bool>("access-references")
+                .expect("access-references property is readable"),
+            "the loop player must not follow URLs referenced by a local file"
+        );
         assert_eq!(
             player.mpv.get_property::<String>("hwdec").expect("hwdec property is readable"),
             "auto-safe"
