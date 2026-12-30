@@ -965,3 +965,17 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 1. Validar formatação, testes da engine/player e compilação/Setup no runner Windows.
 2. Confirmar que um quadro atrasado após skip/crossfade é descartado e que o novo vídeo começa com seu primeiro quadro, sem mostrar um quadro preto persistente.
 3. Depois, executar a matriz V1/V2 em Windows físico. Não iniciar providers/Animated Artwork até esses gates.
+
+---
+
+### 2026-12-29 — geração invalidada antes das transições de MPV
+
+**Ajuste de robustez após revisão do primeiro patch**
+- A primeira implementação incrementava a geração em `FileLoaded`, o que ainda deixava uma janela entre o pedido de troca e a chegada desse evento. Um callback antigo podia ser consumido nesse intervalo.
+- Adicionado `bump_frame_generation` e chamada antes dos comandos que substituem/carregam arquivos no deck ativo, no deck de troca manual e no deck de pré-carga.
+- No caminho de playlist gapless (MPV `loadfile append`), a geração agora é invalidada no `EndFile(EOF)` antes de enviar `TrackEnded` e permitir que a fila da UI avance. `FileLoaded` continua incrementando também, cobrindo cargas internas do MPV.
+- A geração é incrementada apenas para o deck correspondente; a troca de crossfade e o deck ativo continuam independentes.
+
+**Validação**
+- Revisão estática dos pontos `load_with`, `load_overlapping`, `preload`, `Event::FileLoaded` e `EndFile(EOF)`.
+- `cargo fmt`, testes, build Windows e teste manual continuam não executados; aguardar CI e validação física.

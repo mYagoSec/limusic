@@ -346,6 +346,15 @@ impl Decks {
     }
 }
 
+/// Invalidate frames from the previous file before issuing a replacement/load command, not only
+/// once MPV later reports FileLoaded. That closes the window where the UI has moved on but an old
+/// frame callback is still waiting in the app's async queue.
+fn bump_frame_generation(decks: &Decks, deck: usize) {
+    if let Some(generation) = decks.frame_generation.get(deck) {
+        generation.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 /// libmpv requires LC_NUMERIC=C before the first instance is created. Process-global and once-only:
 /// this must run before either the audio player or a secondary video-only player is initialized.
 pub(crate) fn ensure_mpv_locale() {
@@ -753,6 +762,8 @@ impl Player {
         // ponytail: a bounded poll, a few ms in practice. The bound is generous on purpose: 50 ms
         // ran out on a loaded CI runner, which is the blip back on a slow machine. Wait on the
         // deck's EndFile event if even this turns out too short.
+        let active_deck = self.decks.active.load(Ordering::SeqCst);
+        bump_frame_generation(&self.decks, active_deck);
         if self.mpv().get_property::<bool>("pause").unwrap_or(false) {
             self.mpv().command("stop", &[])?;
             let deadline = std::time::Instant::now() + Duration::from_millis(500);
@@ -875,6 +886,7 @@ impl Player {
             .preload_armed
             .store(self.decks.preload_gen.load(Ordering::SeqCst), Ordering::SeqCst);
         self.decks.manual_fade_ms.store((fade * 1000.0) as u64, Ordering::Release);
+        bump_frame_generation(&self.decks, deck);
         mpv.command("loadfile", &refs)?;
         Ok(())
     }
@@ -1805,9 +1817,7 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                     // A cancelled preload gets here too (mpv delivers the event before the
                     // `stop`), which is what the generation check is for.
                     Event::FileLoaded => {
-                        if let Some(generation) = decks.frame_generation.get(deck) {
-                            generation.fetch_add(1, Ordering::SeqCst);
-                        }
+                        bump_frame_generation(&decks, deck);
                         // A new file, so the old one's end is not this one's: a
                         // track's last seconds under repeat-one is not a wrap. Looping is a seek
                         // inside mpv and never loads the file again.
@@ -1849,7 +1859,13 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                             start_crossfade(&decks, deck, t);
                             None
                         }
-                        EOF => Some(PlayerEvent::TrackEnded),
+                        EOF => {
+                            // MPV may take a short while to report FileLoaded for the next item
+                            // in an appended gapless playlist. The queue can advance as soon as
+                            // TrackEnded is sent, so invalidate old callbacks before that event.
+                            bump_frame_generation(&decks, deck);
+                            Some(PlayerEvent::TrackEnded)
+                        },
                         // STOP/QUIT/REDIRECT are deliberate (loadfile replace, shutdown) — ignore.
                         // ERROR never reaches this arm: libmpv2 surfaces end-file-with-error as
                         // Err from wait_event (see below).
@@ -2061,7 +2077,8 @@ fn set_deck_loop_file(mpv: &Mpv, on: bool) -> Result<(), Error> {
 /// Load `url` on the idle deck, paused and silent, ready for [`start_crossfade`] to bring it up.
 fn preload(decks: &Decks, mpv: &Arc<Mpv>, url: &str) -> Result<(), Error> {
     let mut af = decks.af.lock().unwrap();
-    af.gain[decks.idle_deck()] = af.gain[decks.active.load(Ordering::SeqCst)];
+    let deck = decks.idle_deck();
+    af.gain[deck] = af.gain[decks.active.load(Ordering::SeqCst)];
     let src = decks.active_mpv();
     for key in INHERITED {
         if let Ok(v) = src.get_property::<String>(key) {
@@ -2084,6 +2101,7 @@ fn preload(decks: &Decks, mpv: &Arc<Mpv>, url: &str) -> Result<(), Error> {
     decks.preload_armed.store(decks.preload_gen.load(Ordering::SeqCst), Ordering::SeqCst);
     let args = loadfile_args(url, None, hls_opts(url), loadfile_has_index(mpv));
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    bump_frame_generation(decks, deck);
     mpv.command("loadfile", &refs)?;
     Ok(())
 }
