@@ -53,6 +53,8 @@ pub enum LoopError {
     Io(#[from] std::io::Error),
     #[error("mpv: {0}")]
     Mpv(#[from] libmpv2::Error),
+    #[error("mpv refused event registration (error {0})")]
+    MpvEventRegistration(i32),
     #[error("mpv did not publish a new local-video playlist entry after loadfile")]
     PlaylistEntryUnavailable,
 }
@@ -176,10 +178,14 @@ impl LoopPlayer {
         super::request_mpv_log(&mpv);
 
         let mpv = Arc::new(mpv);
-        mpv.enable_event(libmpv2::events::mpv_event_id::StartFile)?;
-        mpv.enable_event(libmpv2::events::mpv_event_id::FileLoaded)?;
-        mpv.enable_event(libmpv2::events::mpv_event_id::QueueOverflow)?;
-        mpv.enable_event(libmpv2::events::mpv_event_id::Shutdown)?;
+        for event in [
+            libmpv2_sys::mpv_event_id_MPV_EVENT_START_FILE,
+            libmpv2_sys::mpv_event_id_MPV_EVENT_FILE_LOADED,
+            libmpv2_sys::mpv_event_id_MPV_EVENT_QUEUE_OVERFLOW,
+            libmpv2_sys::mpv_event_id_MPV_EVENT_SHUTDOWN,
+        ] {
+            request_mpv_event(&mpv, event)?;
+        }
 
         let generation = Arc::new(AtomicU64::new(0));
         let event_state = Arc::new(Mutex::new(LoopEventState::default()));
@@ -358,9 +364,21 @@ impl FrameSource for LoopPlayer {
     }
 }
 
+/// Enable an MPV event with the sys API, which is present in the project's locked libmpv2 4.1.
+fn request_mpv_event(
+    mpv: &Mpv,
+    event: libmpv2_sys::mpv_event_id,
+) -> Result<(), LoopError> {
+    let result = unsafe { libmpv2_sys::mpv_request_event(mpv.ctx.as_ptr(), event, 1) };
+    if result < 0 {
+        return Err(LoopError::MpvEventRegistration(result));
+    }
+    Ok(())
+}
+
 /// Invalidate the current source and return the new, not-yet-ready epoch.
 fn invalidate_generation(generation: &AtomicU64) -> u64 {
-    let _ = generation.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+    let _ = generation.try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
         Some((current & !1).wrapping_add(2))
     });
     generation.load(Ordering::Acquire)
@@ -456,9 +474,6 @@ mod epoch_tests {
 
         state.expected = None;
         state.loading_entry_id = None;
-        invalidate_generation(&generation);
-        assert_eq!(ready_generation(&generation), None, "stop invalidates the current frame");
-
         invalidate_generation(&generation);
         assert_eq!(ready_generation(&generation), None, "stop invalidates the current frame");
     }

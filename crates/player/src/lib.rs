@@ -352,7 +352,7 @@ impl Decks {
 fn bump_frame_generation(decks: &Decks, deck: usize) {
     if let Some(epoch) = decks.frame_generation.get(deck) {
         // Clear the ready bit and advance the generation in one atomic operation.
-        let _ = epoch.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+        let _ = epoch.try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
             Some((current & !1).wrapping_add(2))
         });
     }
