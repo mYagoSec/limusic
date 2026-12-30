@@ -268,7 +268,12 @@ fn run(s: Arc<Shared>) {
             return;
         }
         s.ctl.lock().unwrap().ready = true;
-        off_thread(&s, |s| s.sync_visible());
+        if let Err(error) = off_thread(&s, |s| s.sync_visible()) {
+            tracing::error!(%error, "video frames: could not schedule the visibility update");
+            drop(out);
+            renderer_failed(&s, format!("could not schedule MPV visibility update: {error}"));
+            return;
+        }
         let result = out.pump(&s);
         drop(out);
         if let Err(error) = result {
@@ -305,14 +310,22 @@ fn renderer_failed(s: &Arc<Shared>, error: String) {
     // A failed render context must not leave MPV decoding video with nowhere to draw it.
     // Keep the property change off this thread: MPV may be waiting for the render thread
     // to return from its current render operation.
-    off_thread(s, |s| s.sync_visible());
+    if let Err(error) = off_thread(s, |s| s.sync_visible()) {
+        tracing::error!(%error, "video frames: could not schedule MPV visibility reset after renderer failure");
+    }
 }
 
 /// Run `job` on a thread of its own. The render thread never calls mpv outside its render API:
 /// a property call waits on the core, which can be waiting on that thread (render.h, Threading).
-fn off_thread(s: &Arc<Shared>, job: impl FnOnce(&Shared) + Send + 'static) {
+fn off_thread(
+    s: &Arc<Shared>,
+    job: impl FnOnce(&Shared) + Send + 'static,
+) -> std::io::Result<()> {
     let s = s.clone();
-    let _ = std::thread::Builder::new().name("mpv-frames-call".into()).spawn(move || job(&s));
+    std::thread::Builder::new()
+        .name("mpv-frames-call".into())
+        .spawn(move || job(&s))
+        .map(drop)
 }
 
 /// mpv's render context for one source slot.
@@ -574,11 +587,14 @@ impl Out {
         if stale {
             self.asked = Some((slot, Instant::now()));
             let video = self.video.clone();
-            off_thread(s, move |s| {
+            if let Err(error) = off_thread(s, move |s| {
                 let Some(mpv) = s.source.mpv_for_slot(slot) else { return };
                 let read = |k| mpv.get_property::<i64>(k).ok().filter(|&v| v > 0).map(|v| v as u32);
                 *video.lock().unwrap() = read("dwidth").zip(read("dheight")).map(|v| (v, slot));
-            });
+            }) {
+                self.asked = None;
+                tracing::warn!(%error, "video frames: could not schedule source-size query");
+            }
         }
         let known = *self.video.lock().unwrap();
         known.filter(|(_, s)| *s == slot).map(|(v, _)| v)
