@@ -287,13 +287,20 @@ fn run(s: Arc<Shared>) {
 }
 
 /// Record a renderer failure and let the next visible request retry from a clean context.
-fn renderer_failed(s: &Shared, error: String) {
+fn renderer_failed(s: &Arc<Shared>, error: String) {
     tracing::error!(%error, "video frames: requested renderer could not start");
-    let mut c = s.ctl.lock().unwrap();
-    c.renderer_error = Some(error);
-    c.ready = false;
-    c.running = false;
-    s.cv.notify_all();
+    {
+        let mut c = s.ctl.lock().unwrap();
+        c.renderer_error = Some(error);
+        c.ready = false;
+        c.running = false;
+        s.cv.notify_all();
+    }
+
+    // A failed render context must not leave MPV decoding video with nowhere to draw it.
+    // Keep the property change off this thread: MPV may be waiting for the render thread
+    // to return from its current render operation.
+    off_thread(s, |s| s.sync_visible());
 }
 
 /// Run `job` on a thread of its own. The render thread never calls mpv outside its render API:
@@ -1360,5 +1367,62 @@ mod tests {
         let f = bottom_up_rgba_to_bgra(1, 2, &rgba);
         assert_eq!((f.width, f.height), (1, 2));
         assert_eq!(f.bgra, [255, 0, 0, 255, 0, 0, 255, 255]);
+    }
+}
+
+
+#[cfg(test)]
+mod renderer_failure_tests {
+    use super::{FrameRenderMode, FrameSource, Shared, renderer_failed};
+    use std::sync::{Arc, Condvar, Mutex, mpsc};
+    use std::time::Duration;
+
+    struct VisibilityProbe {
+        changed: mpsc::Sender<bool>,
+    }
+
+    impl FrameSource for VisibilityProbe {
+        fn mpv_for_slot(&self, _slot: usize) -> Option<Arc<libmpv2::Mpv>> {
+            None
+        }
+
+        fn active_slot(&self) -> usize {
+            0
+        }
+
+        fn set_visible(&self, visible: bool) {
+            let _ = self.changed.send(visible);
+        }
+    }
+
+    #[test]
+    fn renderer_failure_disables_video_visibility_off_the_render_thread() {
+        let (changed, visibility) = mpsc::channel();
+        let source: Arc<dyn FrameSource> = Arc::new(VisibilityProbe { changed });
+        let mut ctl = super::Ctl::default();
+        ctl.size = Some((640, 360));
+        ctl.running = true;
+        ctl.ready = true;
+        let shared = Arc::new(Shared {
+            source,
+            render_mode: FrameRenderMode::OpenGl,
+            display: None,
+            on_frame: Box::new(|_| {}),
+            on_glow: Box::new(|_| {}),
+            ctl: Mutex::new(ctl),
+            cv: Condvar::new(),
+            vis: Mutex::new(()),
+        });
+
+        renderer_failed(&shared, "simulated renderer failure".into());
+
+        assert!(
+            !visibility.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "a failed renderer must stop the source's video output"
+        );
+        let ctl = shared.ctl.lock().unwrap();
+        assert!(!ctl.ready);
+        assert!(!ctl.running);
+        assert_eq!(ctl.renderer_error.as_deref(), Some("simulated renderer failure"));
     }
 }
