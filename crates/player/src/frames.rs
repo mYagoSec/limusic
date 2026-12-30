@@ -80,13 +80,9 @@ type Sink = Box<dyn Fn(VideoFrame) + Send + Sync>;
 pub(crate) trait FrameSource: Send + Sync + 'static {
     fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>>;
     fn active_slot(&self) -> usize;
-    /// Incremented whenever the file in a stable slot changes.
-    fn source_generation(&self, _slot: usize) -> u64 {
-        0
-    }
-    /// Whether the active file on a slot has completed loading and may produce visible frames.
-    fn source_ready(&self, _slot: usize) -> bool {
-        true
+    /// A single atomic snapshot of a loaded source. None means its file is still changing.
+    fn source_epoch(&self, _slot: usize) -> Option<u64> {
+        Some(1)
     }
     fn set_visible(&self, on: bool);
 
@@ -107,12 +103,9 @@ impl FrameSource for Decks {
         self.active.load(Ordering::SeqCst)
     }
 
-    fn source_generation(&self, slot: usize) -> u64 {
-        self.frame_generation.get(slot).map_or(0, |generation| generation.load(Ordering::Acquire))
-    }
-
-    fn source_ready(&self, slot: usize) -> bool {
-        self.frame_ready.get(slot).is_some_and(|ready| ready.load(Ordering::Acquire))
+    fn source_epoch(&self, slot: usize) -> Option<u64> {
+        let epoch = self.frame_generation.get(slot)?.load(Ordering::Acquire);
+        (epoch & 1 == 1).then_some(epoch)
     }
 
     fn set_visible(&self, on: bool) {
@@ -270,13 +263,11 @@ impl VideoFrames {
         let Some(token) = frame.source_token else { return false };
         let source = &self.shared.source;
         let slot = source.active_slot();
-        let generation = source.source_generation(slot);
-        source.source_ready(slot)
-            && token.slot == slot
-            && token.generation == generation
+        let Some(epoch) = source.source_epoch(slot) else { return false };
+        token.slot == slot
+            && token.generation == epoch
             && slot == source.active_slot()
-            && source.source_ready(slot)
-            && generation == source.source_generation(slot)
+            && source.source_epoch(slot) == Some(epoch)
     }
 
     /// A strict renderer setup failure, if the selected mode could not be initialized.
@@ -621,10 +612,8 @@ impl Out {
             // A replacement command invalidates the old file immediately, before MPV emits
             // FileLoaded. Do not let a frame from the outgoing file acquire the new generation
             // during that gap.
-            if !s.source.source_ready(slot) {
-                continue;
-            }
-            let source = FrameSourceToken { slot, generation: s.source.source_generation(slot) };
+            let Some(epoch) = s.source.source_epoch(slot) else { continue };
+            let source = FrameSourceToken { slot, generation: epoch };
             if reset_frame_state_for_source(&mut drawn_source, source, &mut drawn, &mut have) {
                 self.last_glow = None;
             }
@@ -659,8 +648,7 @@ impl Out {
             // The deck or file may have changed while MPV rendered. Do not enqueue a frame
             // produced by a source that is no longer active.
             if s.source.active_slot() != source.slot
-                || !s.source.source_ready(source.slot)
-                || s.source.source_generation(source.slot) != source.generation
+                || s.source.source_epoch(source.slot) != Some(source.generation)
             {
                 continue;
             }
@@ -1621,12 +1609,10 @@ mod renderer_failure_tests {
             self.slot.load(Ordering::SeqCst)
         }
 
-        fn source_generation(&self, slot: usize) -> u64 {
-            self.generations[slot].load(Ordering::Acquire)
-        }
-
-        fn source_ready(&self, _slot: usize) -> bool {
-            self.ready.load(Ordering::Acquire)
+        fn source_epoch(&self, slot: usize) -> Option<u64> {
+            self.ready
+                .load(Ordering::Acquire)
+                .then(|| self.generations[slot].load(Ordering::Acquire))
         }
 
         fn set_visible(&self, _visible: bool) {}

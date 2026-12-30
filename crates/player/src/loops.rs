@@ -207,8 +207,8 @@ impl FrameSource for LoopPlayer {
         0
     }
 
-    fn source_generation(&self, _slot: usize) -> u64 {
-        self.generation.load(Ordering::Acquire)
+    fn source_epoch(&self, _slot: usize) -> Option<u64> {
+        Some(self.generation.load(Ordering::Acquire))
     }
 
     fn set_visible(&self, visible: bool) {

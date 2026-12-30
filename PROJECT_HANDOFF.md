@@ -1009,3 +1009,14 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 **Validação**
 - Revisão estática dos caminhos de carga, EOF gapless, crossfade e fila de callbacks.
 - Não declarar o patch aprovado até o próximo workflow Windows/MSVC executar os testes, a compilação e o smoke test do Setup.
+---
+
+### 2026-12-30 — fotografia atômica da geração e prontidão do deck
+
+- A primeira versão do estado de prontidão usava dois átomos (`frame_generation` e `frame_ready`). A ordem de leitura entre eles deixava uma janela teórica em que o consumidor poderia observar valores de instantes diferentes.
+- Agora cada `frame_generation` codifica ambos: bit menos significativo `1` = fonte pronta; bits restantes = geração. A invalidação limpa o bit e avança a geração por `fetch_update` atômico; `FileLoaded` marca o bit pronto com `fetch_or`.
+- `FrameSource::source_epoch` devolve um único snapshot opcional. Renderer e UI comparam esse mesmo epoch antes e depois da renderização/entrega, evitando combinar leituras de geração e prontidão de momentos distintos.
+- O `LoopPlayer` independente expõe seu próprio epoch a partir do contador local; segue separado dos decks de áudio.
+
+**Validação**
+- Ainda pendente: workflow Windows/MSVC para format, testes, build e Setup. Nenhum resultado do CI anterior no SHA `558e1cb` ou no SHA `20b669c` valida este commit novo.
