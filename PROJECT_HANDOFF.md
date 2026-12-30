@@ -819,7 +819,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Contexto ausente falha no modo Auto em vez de esperar indefinidamente.
 - Slot ativo é reconsultado após a tentativa de recuperação de contexto.
 - Apenas uma consulta de tamanho pode ficar pendente; o sinalizador pode ser liberado e reivindicado novamente.
-- Smoke do LoopPlayer também confere `access-references=false), além de mute/pause/hwdec.
+- Smoke do LoopPlayer também confere `access-references=false`, além de mute/pause/hwdec.
 - Testes escritos não equivalem a testes executados.
 
 **Commits de código desta unidade**
@@ -842,7 +842,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Sem dependências novas, sem alterações ao motor de áudio, UI, providers, biblioteca ou scrobbling.
 
 **Validação e evidências**
-- Compare GitHub deve ser consultado ao retomar para confirmar a distância atual para `dev`; a branch estava sem divergência em relação ao último commit verde conhecido.
+- O último commit verde conhecido (`24548...`) é ancestral da branch; a comparação atual com `dev` confirmou 116 commits à frente e zero atrás. Consultar novamente ao retomar.
 - Último `Checks` histórico verde [52632051065](https://github.com/mYagoSec/limusic/actions/runs/52632051065), SHA `24548aa7d5ceff74c6a923c279d6119ab9c062b6`: passou `cargo fmt --all --check`, scripts, `cargo test --all`, `cargo check -p player --examples` e `cargo clippy`.
 - Último `Native app` histórico verde [52632051074](https://github.com/mYagoSec/limusic/actions/runs/52632051074), mesmo SHA: os três jobs passaram — testes/build Windows, import table, package, NSIS Setup e smoke de instalação/self-check/desinstalação preservando canários upstream.
 - Esses workflows são anteriores a todas as mudanças desta unidade.
