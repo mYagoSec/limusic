@@ -5,9 +5,11 @@
 //! videos, through `FrameSource` slot zero.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
+use libmpv2::events::{Event, EventContext};
 use libmpv2::Mpv;
 
 use crate::frames::{FrameRenderMode, FrameSource, VideoFrames};
@@ -60,8 +62,27 @@ pub enum LoopError {
 /// are released by the shared frame renderer after the existing five-second grace period.
 #[derive(Clone)]
 pub struct LoopPlayer {
+    inner: Arc<LoopPlayerInner>,
+}
+
+struct LoopPlayerInner {
     mpv: Arc<Mpv>,
     generation: Arc<AtomicU64>,
+    expected_path: Arc<Mutex<Option<String>>>,
+    shutting_down: Arc<AtomicBool>,
+    event_thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for LoopPlayerInner {
+    fn drop(&mut self) {
+        self.shutting_down.store(true, Ordering::Release);
+        let _ = self.mpv.command("quit", &[]);
+        if let Some(thread) = self.event_thread.take() {
+            if thread.thread().id() != std::thread::current().id() {
+                let _ = thread.join();
+            }
+        }
+    }
 }
 
 impl LoopPlayer {
@@ -127,7 +148,55 @@ impl LoopPlayer {
         }
         super::check_certificates(&mpv)?;
         super::request_mpv_log(&mpv);
-        Ok(Self { mpv: Arc::new(mpv), generation: Arc::new(AtomicU64::new(0)) })
+
+        let mpv = Arc::new(mpv);
+        let generation = Arc::new(AtomicU64::new(0));
+        let expected_path = Arc::new(Mutex::new(None));
+        let shutting_down = Arc::new(AtomicBool::new(false));
+        let event_mpv = mpv.clone();
+        let event_generation = generation.clone();
+        let event_expected_path = expected_path.clone();
+        let event_shutting_down = shutting_down.clone();
+        let event_thread = std::thread::Builder::new()
+            .name("mpv-loop-events".into())
+            .spawn(move || {
+                let mut events = EventContext::new(event_mpv.ctx);
+                events.disable_deprecated_events().ok();
+                while !event_shutting_down.load(Ordering::Acquire) {
+                    match events.wait_event(0.1) {
+                        Some(Ok(Event::FileLoaded)) => {
+                            let expected = event_expected_path.lock().unwrap();
+                            let Some(expected) = expected.as_deref() else {
+                                continue;
+                            };
+                            let Ok(loaded) = event_mpv.get_property::<String>("path") else {
+                                continue;
+                            };
+                            let epoch = event_generation.load(Ordering::Acquire);
+                            let _ = publish_loaded_generation(
+                                &event_generation,
+                                epoch,
+                                expected,
+                                &loaded,
+                            );
+                        }
+                        Some(Err(error)) => {
+                            tracing::debug!(%error, "loop video: MPV event error");
+                        }
+                        _ => {}
+                    }
+                }
+            })?;
+
+        Ok(Self {
+            inner: Arc::new(LoopPlayerInner {
+                mpv,
+                generation,
+                expected_path,
+                shutting_down,
+                event_thread: Some(event_thread),
+            }),
+        })
     }
 
     /// Open and play an existing local file. URLs, missing paths, directories and non-file
@@ -135,21 +204,24 @@ impl LoopPlayer {
     pub fn load_file(&self, path: impl AsRef<Path>) -> Result<(), LoopError> {
         let path = canonical_local_file(path.as_ref())?;
         let path = path.to_str().ok_or(LoopError::NonUnicodePath)?;
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        self.mpv.command("loadfile", &[&quoted(path), "replace"])?;
-        self.mpv.set_property("pause", "no")?;
+        let mut expected_path = self.inner.expected_path.lock().unwrap();
+        invalidate_generation(&self.inner.generation);
+        *expected_path = Some(path.to_owned());
+        self.inner.mpv.command("loadfile", &[&quoted(path), "replace"])?;
+        self.inner.mpv.set_property("pause", "no")?;
+        drop(expected_path);
         Ok(())
     }
 
     /// Pause or resume this decorative video without affecting the music player.
     pub fn set_paused(&self, paused: bool) -> Result<(), LoopError> {
-        self.mpv.set_property("pause", if paused { "yes" } else { "no" })?;
+        self.inner.mpv.set_property("pause", if paused { "yes" } else { "no" })?;
         Ok(())
     }
 
     /// Whether this independent video instance is paused.
     pub fn is_paused(&self) -> bool {
-        self.mpv.get_property::<bool>("pause").unwrap_or(true)
+        self.inner.mpv.get_property::<bool>("pause").unwrap_or(true)
     }
 
     /// The hardware decoder MPV is actually using for the current file.
@@ -157,14 +229,17 @@ impl LoopPlayer {
     /// Returns None until a video decoder is active or when the bundled MPV does not expose
     /// this optional property. The value "no" means software decoding.
     pub fn current_hwdec(&self) -> Option<String> {
-        self.mpv.get_property::<String>("hwdec-current").ok()
+        self.inner.mpv.get_property::<String>("hwdec-current").ok()
     }
 
     /// Stop and unload the local file.
     pub fn stop(&self) -> Result<(), LoopError> {
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        self.mpv.command("stop", &[])?;
-        self.mpv.set_property("pause", "yes")?;
+        let mut expected_path = self.inner.expected_path.lock().unwrap();
+        invalidate_generation(&self.inner.generation);
+        *expected_path = None;
+        self.inner.mpv.command("stop", &[])?;
+        self.inner.mpv.set_property("pause", "yes")?;
+        drop(expected_path);
         Ok(())
     }
 
@@ -197,7 +272,7 @@ impl LoopPlayer {
 impl FrameSource for LoopPlayer {
     fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>> {
         if slot == 0 {
-            Some(self.mpv.clone())
+            Some(self.inner.mpv.clone())
         } else {
             None
         }
@@ -208,11 +283,11 @@ impl FrameSource for LoopPlayer {
     }
 
     fn source_epoch(&self, _slot: usize) -> Option<u64> {
-        Some(self.generation.load(Ordering::Acquire))
+        ready_generation(&self.inner.generation)
     }
 
     fn set_visible(&self, visible: bool) {
-        if let Err(error) = self.mpv.set_property("vid", if visible { "auto" } else { "no" }) {
+        if let Err(error) = self.inner.mpv.set_property("vid", if visible { "auto" } else { "no" }) {
             tracing::warn!(%error, visible, "loop video: could not change video visibility");
             return;
         }
@@ -224,6 +299,73 @@ impl FrameSource for LoopPlayer {
                 tracing::debug!(%error, "loop video: paused frame refresh was refused");
             }
         }
+    }
+}
+
+/// Invalidate the current source and return the new, not-yet-ready epoch.
+fn invalidate_generation(generation: &AtomicU64) -> u64 {
+    let _ = generation.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+        Some((current & !1).wrapping_add(2))
+    });
+    generation.load(Ordering::Acquire)
+}
+
+/// Publish FileLoaded only when both the file identity and loading epoch still match.
+fn publish_loaded_generation(
+    generation: &AtomicU64,
+    expected_epoch: u64,
+    expected_path: &str,
+    loaded_path: &str,
+) -> bool {
+    if expected_path != loaded_path || expected_epoch & 1 == 1 {
+        return false;
+    }
+    generation
+        .compare_exchange(
+            expected_epoch,
+            expected_epoch | 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .is_ok()
+}
+
+/// Frames are withheld during a replacement, until FileLoaded for the requested local file.
+fn ready_generation(generation: &AtomicU64) -> Option<u64> {
+    let epoch = generation.load(Ordering::Acquire);
+    (epoch & 1 == 1).then_some(epoch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loop_frames_wait_for_the_matching_file_loaded_event() {
+        let generation = AtomicU64::new(0);
+        assert_eq!(ready_generation(&generation), None);
+
+        let first = invalidate_generation(&generation);
+        assert_eq!(first, 2);
+        assert!(publish_loaded_generation(&generation, first, "first.mp4", "first.mp4"));
+        assert_eq!(ready_generation(&generation), Some(3));
+
+        let second = invalidate_generation(&generation);
+        assert_eq!(second, 4);
+        assert_eq!(ready_generation(&generation), None);
+        assert!(
+            !publish_loaded_generation(&generation, first, "first.mp4", "first.mp4"),
+            "a late event from the previous file must not ready the new epoch"
+        );
+        assert!(
+            !publish_loaded_generation(&generation, second, "second.mp4", "first.mp4"),
+            "the event must name the file requested for the current epoch"
+        );
+        assert!(publish_loaded_generation(&generation, second, "second.mp4", "second.mp4"));
+        assert_eq!(ready_generation(&generation), Some(5));
+
+        invalidate_generation(&generation);
+        assert_eq!(ready_generation(&generation), None, "stop invalidates the current frame");
     }
 }
 
