@@ -762,10 +762,10 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 **Próximo ponto obrigatório**
 1. Obter validação Windows atual para o HEAD desta unidade: `cargo fmt --all --check`, `cargo test --all`, `cargo check -p player --examples` e workflows `Checks`/ `Native app`. O conector não retornou um novo run/dispatch para os SHAs desta unidade; não presumir sucesso.
 2. No Windows físico, usar o mesmo MP4 local e duração para cada caso da matriz:
-   - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer gl --hwdec on`
-   - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer gl --hwdec off`
-   - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer software --hwdec on`
-   - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer software --hwdec off`
+   - `cargo run -p player --example loop_video -- "C:\Videos\sample.mp4" 300 --renderer gl --hwdec on`
+   - `cargo run -p player --example loop_video -- "C:\Videos\sample.mp4" 300 --renderer gl --hwdec off`
+   - `cargo run -p player --example loop_video -- "C:\Videos\sample.mp4" 300 --renderer software --hwdec on`
+   - `cargo run -p player --example loop_video -- "C:\Videos\sample.mp4" 300 --renderer software --hwdec off`
    Registrar CPU, RAM, GPU, FPS, resolução e `hwdec-current` em cada execução. Substituir o caminho de exemplo por um MP4 local real.
 3. Depois, validar V2 (loop sem salto/quadro preto) e fazer regressão manual de vídeo musical, crossfade, teatro e reprodução/scrobbling de áudio. Não avançar para integrações de provedores/Animated Artwork antes desses gates.
 4. Manter PR #1 em draft. Não mesclar sem aprovação explícita.
