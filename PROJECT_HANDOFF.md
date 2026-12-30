@@ -722,10 +722,56 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Nenhuma matriz V1 foi medida: OpenGL/software × hwdec on/off precisa ser executada no Windows físico do responsável, com CPU, memória, GPU e FPS registrados.
 - Ainda falta regressão manual de vídeo musical, crossfade e teatro após a abstração `FrameSource`; o smoke do instalador não substitui esses testes.
 
-**Próxima etapa**
-- Tornar os modos de renderização/decodificação selecionáveis no exemplo para executar V1 de forma repetível. Depois, executar o MP4 local em loop e validar V2 no Windows físico.
+**Resultado da próxima unidade**
+- A seleção de modos foi implementada depois, em commits posteriores: consulte o registro “modos V1 selecionáveis” abaixo. A execução em Windows e as medições V1/V2 continuam pendentes.
 
 ---
+### 2026-12-29 — modos V1 selecionáveis no LoopPlayer (implementação; validação pendente)
+
+**Estado confirmado antes do trabalho**
+- Repositório: `mYagoSec/limusic`.
+- Branch: `work/continuity-handoff`, que também é a head do PR #1 em draft, destino `dev`.
+- HEAD anterior: `d98d52eb314e58999999beaa24609ce2768b748e`.
+- Código inspecionado: `LoopPlayer::new` fixava `hwdec=auto-safe`; `loop_video` aceitava somente arquivo/duração; `Out::new` tentava OpenGL e caía silenciosamente para renderização software. O player musical usava o mesmo renderer automático.
+
+**Commits desta unidade**
+- `ae460d08fd10c948cac14fd4310bc4cfd7169420` — `feat(player): expose strict LoopPlayer V1 test modes`.
+- `d731e510130cfa6b495194988339783aaff12bed` — ajuste de formatação dos novos trechos e preservação do link rustdoc de `IDLE_GRACE`.
+- `53c7f20c8cb43a48da2dc9c2b11262bbb1f634d6` — `feat(player): report active loop video decoder`.
+- Este registro é uma atualização documental posterior; a branch pode ter um HEAD posterior ao último commit de código listado.
+
+**Arquivos modificados**
+- `crates/player/src/frames.rs`: novo `FrameRenderMode::{Auto, OpenGl, Software}`; falhas de inicialização dos modos estritos são guardadas e consultáveis por `VideoFrames::renderer_error()`. O caminho público de `Player::video_frames` continua usando `Auto`.
+- `crates/player/src/loops.rs`: novo `LoopHwdec::{AutoSafe, Disabled}` e `LoopPlayer::with_hwdec`; `LoopPlayer::new()` continua delegando ao padrão anterior `auto-safe`. Nova consulta `current_hwdec()` lê a propriedade MPV `hwdec-current`.
+- `crates/player/examples/loop_video.rs`: opções `--renderer auto|gl|software` e `--hwdec on|off`, compatíveis com o argumento posicional anterior de duração; imprime FPS, tamanho do último quadro, modo solicitado e decoder efetivamente ativo. OpenGL e software são seleções estritas, sem fallback silencioso.
+- `crates/player/src/lib.rs`: exporta os novos enums públicos.
+
+**Preservação e limites**
+- Nenhuma alteração no motor principal de áudio, nos decks, no GPUI, na UI, em provedores, cache, conta ou scrobbling.
+- O player musical continua com renderização automática e fallback original.
+- O `LoopPlayer` continua sendo uma instância libmpv independente, muda e limitada a arquivo local.
+- `auto-safe` significa “tentar um decoder de hardware seguro”, não garante uso de GPU. O exemplo agora reporta `hwdec-current`; `no` indica decodificação por software, e a propriedade pode ficar indisponível antes de o decoder ser carregado (manual oficial do MPV: https://mpv.io/manual/stable/).
+- Nenhuma dependência nova foi adicionada.
+
+**Testes e evidências — não confundir com aprovação**
+- Foram adicionados/estendidos testes em `crates/player/src/loops.rs`: o smoke de inicialização também verifica `hwdec=auto-safe`, e `can_disable_hardware_decoding_for_v1_measurements` verifica `hwdec=no`.
+- **Não executei** `cargo fmt`, `cargo test`, `cargo check`, compilação nativa ou MP4 local nesta unidade. Não há resultado local que possa ser marcado como aprovado.
+- Consultei os runs e os commit statuses do GitHub para os novos SHAs e não encontrei execução/status de Actions associado a eles. Os runs verdes existentes (`Checks` 52632051065 e `Native app` 52632051074) continuam associados ao SHA anterior `24548aa7d5ceff74c6a923c279d6119ab9c062b6`; eles não validam os novos arquivos.
+- PR #1 foi confirmado como aberto, draft, base `dev`, head atualizada para os commits desta unidade; permanece sem merge.
+
+**Próximo ponto obrigatório**
+1. Obter validação Windows atual para o HEAD desta unidade: `cargo fmt --all --check`, `cargo test --all`, `cargo check -p player --examples` e workflows `Checks`/ `Native app`. O conector não retornou um novo run/dispatch para os SHAs desta unidade; não presumir sucesso.
+2. No Windows físico, usar o mesmo MP4 local e duração para cada caso da matriz:
+   - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer gl --hwdec on`
+   - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer gl --hwdec off`
+   - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer software --hwdec on`
+   - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer software --hwdec off`
+   Registrar CPU, RAM, GPU, FPS, resolução e `hwdec-current` em cada execução. Substituir o caminho de exemplo por um MP4 local real.
+3. Depois, validar V2 (loop sem salto/quadro preto) e fazer regressão manual de vídeo musical, crossfade, teatro e reprodução/scrobbling de áudio. Não avançar para integrações de provedores/Animated Artwork antes desses gates.
+4. Manter PR #1 em draft. Não mesclar sem aprovação explícita.
+
+---
+
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
