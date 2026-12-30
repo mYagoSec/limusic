@@ -337,7 +337,7 @@ fn ready_generation(generation: &AtomicU64) -> Option<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+mod epoch_tests {
     use super::*;
 
     #[test]
@@ -409,8 +409,8 @@ mod tests {
     #[test]
     fn initializes_as_a_muted_and_paused_instance() {
         let player = LoopPlayer::new().expect("create the independent silent mpv instance");
-        assert!(player.mpv.get_property::<bool>("pause").expect("pause property is readable"));
-        assert!(player.mpv.get_property::<bool>("mute").expect("mute property is readable"));
+        assert!(player.inner.mpv.get_property::<bool>("pause").expect("pause property is readable"));
+        assert!(player.inner.mpv.get_property::<bool>("mute").expect("mute property is readable"));
         assert!(
             !player
                 .mpv
@@ -419,7 +419,7 @@ mod tests {
             "the loop player must not follow URLs referenced by a local file"
         );
         assert_eq!(
-            player.mpv.get_property::<String>("hwdec").expect("hwdec property is readable"),
+            player.inner.mpv.get_property::<String>("hwdec").expect("hwdec property is readable"),
             "auto-safe"
         );
     }
@@ -429,9 +429,9 @@ mod tests {
         let player = LoopPlayer::with_hwdec(LoopHwdec::Disabled)
             .expect("create the software-decoding instance");
         assert_eq!(
-            player.mpv.get_property::<String>("hwdec").expect("hwdec property is readable"),
+            player.inner.mpv.get_property::<String>("hwdec").expect("hwdec property is readable"),
             "no"
         );
-        assert!(player.mpv.get_property::<bool>("mute").expect("mute property is readable"));
+        assert!(player.inner.mpv.get_property::<bool>("mute").expect("mute property is readable"));
     }
 }
