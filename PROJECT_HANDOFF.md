@@ -1072,3 +1072,33 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - O workflow `Native app` executa o exemplo durante 5 s com `--renderer software --hwdec off`. O próprio exemplo falha quando menos de dois quadros são entregues, portanto essa etapa testa MPV, o evento de carregamento/ID da playlist e a entrega real de quadros — não apenas compilação.
 - A validação desse novo smoke e a reinstalação NSIS no HEAD deste marco ainda estão pendentes do workflow acionado pelo commit correspondente.
 - V1/V2 em hardware físico, execução contínua de 60 minutos, 100 trocas e regressões do clipe musical/crossfade/teatro continuam pendentes. Não iniciar Providers/Animated Artwork antes desses gates.
+
+---
+
+### 2026-12-30 — validação completa do LoopPlayer e do instalador Windows
+
+**Commit de código validado:** `6d2a4feaaaeebd43e2f9587be48faa441c1d39f1`.
+
+**GitHub Actions**
+- `Checks` — run `52742978488`: sucesso.
+- `Native app` — run `52742978463`: sucesso nos três jobs `windows`, `windows-setup` e `windows-installer-smoke`.
+- Engine: formatação e scripts passaram; `cargo test --all` passou (259 testes no primeiro grupo e 523 em outro, 13 ignorados pela configuração existente), `cargo check -p player --examples` passou e Clippy concluiu com sucesso. Clippy reporta avisos preexistentes no backlog e continua configurado como informativo (`continue-on-error`).
+- Native: `cargo test --release` passou com **364 testes**; `cargo test --release -p karaoke` passou com **86 testes**; `cargo fmt --check (native)` passou.
+- O smoke `LoopPlayer local MP4 smoke (software renderer)` executou o exemplo com o MP4 sintético, `--renderer software --hwdec off`, e entregou **23 quadros em 5 segundos**. O processo terminou normalmente e liberou o renderer.
+- `cargo build --release -p limusic-login`, `cargo build --release` de `limusic-native`, `Import table check` e `Package` passaram.
+- NSIS gerou o Setup. O teste instalado em runner Windows fez instalação silenciosa, self-check e desinstalação silenciosa. Resultado literal: `PASS`; as upstream canaries e os dados do usuário foram preservados.
+
+**Instalador Windows x64 produzido**
+- Artifact GitHub Actions: `limusic-native-windows-setup`, ID `18241040070`, run `52742978463`, commit de código `6d2a4fe...`. Expira em `2027-01-13T12:26:16Z`.
+- O ZIP do artifact (75.664.573 bytes) contém exclusivamente `limusic-native-setup.exe`; não constitui versão portátil.
+- Executável extraído: `limusic-native-setup.exe`, **75.656.187 bytes**, SHA-256 `430ee4600f64c653838e96dee1b6bc823fd322999a224bfa5a14685a217eda66`. Identificado localmente como instalador NSIS PE para Windows.
+- Inspeção/extração: `unzip -l /mnt/data/limusic-native-windows-setup-6d2a4fe.zip`; `unzip -oq /mnt/data/limusic-native-windows-setup-6d2a4fe.zip -d /mnt/data/limusic-setup-6d2a4fe-extract`; `install -m 0644 /mnt/data/limusic-setup-6d2a4fe-extract/limusic-native-setup.exe /mnt/data/limusic-native-setup-6d2a4fe.exe`; `file /mnt/data/limusic-native-setup-6d2a4fe.exe`; `sha256sum /mnt/data/limusic-native-setup-6d2a4fe.exe`.
+
+**Ainda pendente — não declarar concluído**
+- A etapa automatizada agora confirma a abertura de um MP4 local e a entrega de quadros pelo renderer por software; ela não substitui V1/V2 em hardware físico.
+- Pendentes no Windows físico: quatro combinações GL/software × hwdec auto-safe/off; sessão longa de 60 min e orçamento de memória; 100 trocas e liberação de threads/texturas/contextos; regressão de clipe musical, seek, troca de faixa, crossfade e teatro.
+- Não iniciar Providers/Animated Artwork antes desses gates.
+
+**PR**
+- PR #1 permanece `open`, `draft=true`, `merged=false`, base `dev`. Não mesclar sem aprovação explícita.
+- Esta entrada valida o código no commit `6d2a4fe...`. A atualização deste handoff é documental e não altera o código testado.
