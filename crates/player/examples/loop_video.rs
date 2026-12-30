@@ -118,6 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "Playing {path} muted, looping locally at 720x720; renderer={render_mode:?}, hwdec={}.",
         hwdec.label()
     );
+    let mut sample_started = Instant::now();
 
     while Instant::now() < deadline {
         thread::sleep(Duration::from_secs(1));
@@ -127,12 +128,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             let _ = player.stop();
             return Err(invalid(format!("video renderer failed: {error}")).into());
         }
-        let fps = frames_seen.swap(0, Ordering::Relaxed);
+        let elapsed = sample_started.elapsed();
+        let delivered_frames = frames_seen.swap(0, Ordering::Relaxed);
+        let delivered_fps = delivered_frames as f64 / elapsed.as_secs_f64().max(f64::EPSILON);
         let size = *frame_size.lock().unwrap();
         let active_decoder = player.current_hwdec().unwrap_or_else(|| "unavailable".into());
         println!(
-            "frames in last second: {fps}; last frame: {size:?}; hwdec-current: {active_decoder}"
+            "delivered frames: {delivered_frames}; delivered FPS: {delivered_fps:.2}; \
+             sample: {:.2}s; last frame: {size:?}; hwdec-current: {active_decoder}",
+            elapsed.as_secs_f64()
         );
+        sample_started = Instant::now();
     }
 
     frames.show(None);
