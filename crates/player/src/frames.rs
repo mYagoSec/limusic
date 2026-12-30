@@ -1548,7 +1548,10 @@ mod renderer_failure_tests {
             last_glow: None,
         };
 
-        let error = out.active_context(&shared).expect_err("neither test slot has a context");
+        let error = out
+            .active_context(&shared)
+            .err()
+            .expect("neither test slot has a context");
         assert!(
             error.contains("active source slot 1"),
             "active slot must be re-read after the retry: {error}"
