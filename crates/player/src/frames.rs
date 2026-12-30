@@ -227,7 +227,9 @@ impl VideoFrames {
                     Ok(_) => c.running = true,
                     Err(error) => {
                         c.running = false;
-                        c.renderer_error = Some(format!("could not start MPV frame thread: {error}"));
+                        c.renderer_error = Some(format!(
+                            "could not start MPV frame thread: {error}"
+                        ));
                     }
                 }
             }
@@ -472,7 +474,7 @@ impl Out {
     }
 
     /// Wait for something to draw, draw it, hand it over; return once the picture has been off
-    /// screen for IDLE_GRACE.
+    /// screen for [`IDLE_GRACE`].
     fn pump(&mut self, s: &Arc<Shared>) -> Result<(), String> {
         let mut drawn: Option<(u32, u32)> = None;
         // mpv has drawn a frame since the picture last came on screen.

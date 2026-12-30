@@ -13,7 +13,10 @@ use std::time::{Duration, Instant};
 
 use player::{FrameRenderMode, LoopHwdec, LoopPlayer};
 
-const USAGE: &str = "usage: loop_video <local-file.mp4> [seconds] [--renderer auto|gl|software] [--hwdec on|off]";
+const USAGE: &str = concat!(
+    "usage: loop_video <local-file.mp4> [seconds] [--renderer auto|gl|software] ",
+    "[--hwdec on|off]"
+);
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, message.into())
@@ -47,12 +50,19 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Ok(());
             }
             "--renderer" => {
-                let value = args.next().ok_or_else(|| invalid("--renderer requires auto, gl or software"))?;
+                let value = args
+                    .next()
+                    .ok_or_else(|| invalid("--renderer requires auto, gl or software"))?;
                 render_mode = match value.as_str() {
                     "auto" => FrameRenderMode::Auto,
                     "gl" | "opengl" => FrameRenderMode::OpenGl,
                     "software" | "sw" => FrameRenderMode::Software,
-                    _ => return Err(invalid(format!("unknown renderer '{value}' (expected auto, gl or software)")).into()),
+                    _ => {
+                        return Err(invalid(format!(
+                            "unknown renderer '{value}' (expected auto, gl or software)"
+                        ))
+                        .into());
+                    }
                 };
             }
             "--hwdec" => {
@@ -60,7 +70,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 hwdec = match value.as_str() {
                     "on" => LoopHwdec::AutoSafe,
                     "off" => LoopHwdec::Disabled,
-                    _ => return Err(invalid(format!("unknown --hwdec value '{value}' (expected on or off)")).into()),
+                    _ => {
+                        return Err(invalid(format!(
+                            "unknown --hwdec value '{value}' (expected on or off)"
+                        ))
+                        .into());
+                    }
                 };
             }
             value if value.starts_with('-') => {
