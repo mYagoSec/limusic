@@ -777,6 +777,37 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 ---
 
+### 2026-12-29 — desligamento de vídeo após falha do renderer (correção implementada; validação pendente)
+
+**Falha identificada na inspeção do código**
+- `renderer_failed()` limpava `ready` e `running`, mas não sincronizava a visibilidade da fonte com o novo estado.
+- Se o renderer falhasse depois de ficar pronto, `FrameSource` poderia continuar com `vid=auto` e o MPV continuar decodificando sem um renderer válido. Isso desperdiçava recursos e atingia também o caminho de vídeo musical que usa `FrameRenderMode::Auto`, não apenas o LoopPlayer de benchmark.
+- A falha não desligava o motor de áudio, mas deixava vídeo sem consumidor de quadros.
+
+**Correção implementada**
+- `renderer_failed` agora atualiza `renderer_error`, `ready=false` e `running=false` sob o lock de controle, libera o lock e agenda `sync_visible()` por `off_thread`.
+- A atualização do MPV permanece fora da thread de renderização, respeitando a regra de não executar chamadas bloqueantes à API MPV nessa thread.
+- Adicionado teste unitário com uma fonte de vídeo simulada. Ele verifica que a falha desliga a visibilidade, que a atualização acontece em outra thread e que o renderer termina com `ready/running` falsos.
+- Nenhuma alteração em áudio, decks, UI, dependências ou comportamento normal do renderer automático quando ele não falha.
+
+**Commits**
+- `116f886f9c6dd8a16afc82e7e2ddac20f5a134e7` — `fix(player): hide video after frame renderer failure`.
+- `cfb4b2485bef20141a100df9a90acd78d9d56282` — `test(player): assert renderer failure disables video off-thread`.
+
+**Validação e limitações**
+- O diff do GitHub foi inspecionado após os dois commits; a alteração e o teste estão presentes no arquivo atual.
+- **Não executei** `cargo fmt`, `cargo test`, `cargo check`, compilação Windows nem MP4 local. O teste novo está escrito, não aprovado.
+- A consulta de workflow runs por SHA/evento `pull_request` não retornou execução para o commit de correção no momento da verificação. Não há CI verde que valide essa mudança.
+- O ambiente desta sessão continua sem `cargo` e `rustc`. Não converter a ausência de resultado em aprovação.
+
+**Próximo ponto exato**
+1. Confirmar o HEAD da PR e consultar novamente Actions para `Checks` e `Native app`. Se os workflows não forem disparados automaticamente, não inventar aprovação nem reexecutar um run de SHA antigo como se validasse este código.
+2. Quando houver validação Windows/MSVC, executar `cargo fmt --all --check`, `cargo test --all`, `cargo check -p player --examples` e toda a pipeline nativa Windows. Corrigir primeiro qualquer falha dessa unidade.
+3. Ainda é obrigatória a matriz manual V1 OpenGL/software × hwdec auto-safe/off no Windows físico, seguida da regressão de vídeo musical, crossfade, modo teatro, áudio e scrobbling. V2 e providers continuam bloqueados até esses gates.
+4. PR #1 permanece draft; não mesclar sem autorização explícita.
+
+---
+
 ## 10. Prompt global de continuidade (copiar em qualquer conversa)
 
 O prompt abaixo é intencionalmente independente de etapa. Pode ser usado agora, no meio do desenvolvimento ou perto da conclusão.
