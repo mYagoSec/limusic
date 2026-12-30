@@ -1,8 +1,9 @@
 //! Local, muted loop-video smoke/benchmark:
 //! cargo run -p player --example loop_video -- <local-file.mp4> [seconds]
-//!   [--renderer auto|gl|software] [--hwdec on|off]
+//!   [--renderer auto|gl|software] [--hwdec auto-safe|off]
 //! Defaults to one hour, automatic rendering and MPV's auto-safe hardware decoder.
-//! V1 matrix: renderer gl/software x hwdec on/off. Strict modes never silently fall back.
+//! V1 matrix: renderer gl/software x hwdec auto-safe/off ("on" is an alias).
+//! Strict render modes never silently fall back.
 
 use std::error::Error;
 use std::io::{self, ErrorKind};
@@ -15,7 +16,7 @@ use player::{FrameRenderMode, LoopHwdec, LoopPlayer};
 
 const USAGE: &str = concat!(
     "usage: loop_video <local-file.mp4> [seconds] [--renderer auto|gl|software] ",
-    "[--hwdec on|off]"
+    "[--hwdec auto-safe|off]"
 );
 
 fn invalid(message: impl Into<String>) -> io::Error {
@@ -66,13 +67,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                 };
             }
             "--hwdec" => {
-                let value = args.next().ok_or_else(|| invalid("--hwdec requires on or off"))?;
+                let value = args
+                    .next()
+                    .ok_or_else(|| invalid("--hwdec requires auto-safe or off"))?;
                 hwdec = match value.as_str() {
-                    "on" => LoopHwdec::AutoSafe,
+                    "on" | "auto-safe" => LoopHwdec::AutoSafe,
                     "off" => LoopHwdec::Disabled,
                     _ => {
                         return Err(invalid(format!(
-                            "unknown --hwdec value '{value}' (expected on or off)"
+                            "unknown --hwdec value '{value}' (expected auto-safe or off)"
                         ))
                         .into());
                     }
