@@ -509,6 +509,13 @@ impl Out {
         Ok(())
     }
 
+    /// Claim the single asynchronous MPV dimension query slot.
+    fn claim_video_size_query(&self) -> bool {
+        self.video_size_pending
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
     /// Resolve the active source context, retrying once if a deck was just published.
     fn active_context(
         &mut self,
@@ -595,12 +602,7 @@ impl Out {
     /// last answer meanwhile, none until the first.
     fn video_size(&mut self, s: &Arc<Shared>, slot: usize) -> Option<(u32, u32)> {
         let stale = self.asked.is_none_or(|(d, at)| d != slot || at.elapsed() >= SIZE_EVERY);
-        if stale
-            && self
-                .video_size_pending
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-        {
+        if stale && self.claim_video_size_query() {
             self.asked = Some((slot, Instant::now()));
             let video = self.video.clone();
             let pending = self.video_size_pending.clone();
@@ -1499,6 +1501,25 @@ mod renderer_failure_tests {
         }
 
         fn set_visible(&self, _visible: bool) {}
+    }
+
+    #[test]
+    fn only_one_video_size_query_can_be_pending() {
+        let pending = Arc::new(AtomicBool::new(false));
+        let out = super::Out {
+            ctx: [None, None],
+            refused: [false; 2],
+            gl: None,
+            video: Arc::default(),
+            video_size_pending: pending.clone(),
+            asked: None,
+            last_glow: None,
+        };
+
+        assert!(out.claim_video_size_query());
+        assert!(!out.claim_video_size_query());
+        drop(super::ResetPending(pending));
+        assert!(out.claim_video_size_query());
     }
 
     #[test]
