@@ -1469,7 +1469,11 @@ mod renderer_failure_tests {
         }
 
         fn active_slot(&self) -> usize {
-            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 { 0 } else { 1 }
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                0
+            } else {
+                1
+            }
         }
 
         fn set_visible(&self, _visible: bool) {}
@@ -1538,5 +1542,4 @@ mod renderer_failure_tests {
             "unexpected renderer error: {error}"
         );
     }
-
 }
