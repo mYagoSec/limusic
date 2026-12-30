@@ -616,7 +616,8 @@ impl Out {
                 *video.lock().unwrap() = size.map(|v| (v, slot));
             }) {
                 self.video_size_pending.store(false, Ordering::Release);
-                self.asked = None;
+                // Keep the attempt timestamp so a resource-exhaustion failure does not retry
+                // thread creation on every delivered frame.
                 tracing::warn!(%error, "video frames: could not schedule source-size query");
             }
         }
