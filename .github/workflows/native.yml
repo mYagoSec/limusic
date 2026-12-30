@@ -97,11 +97,12 @@ jobs:
 
       # Exercise MPV FileLoaded/playlist identity and the software frame renderer on a real local
       # (synthetic, tiny) MP4; compile-only example validation cannot catch those runtime failures.
-      - name: LoopPlayer local MP4 smoke (software renderer)
+      - name: LoopPlayer local MP4 smoke (release diagnostic, software renderer)
         shell: pwsh
         run: |
           $env:PATH = "${{ github.workspace }}\.libmpv;$env:PATH"
-          cargo run -p player --example loop_video -- crates/player/tests/fixtures/loop-smoke.mp4 5 --renderer software --hwdec off --min-frames 12
+          & ".\target\release\examples\loop_video.exe" crates/player/tests/fixtures/loop-smoke.mp4 5 --renderer software --hwdec off --min-frames 12
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # Reporting only until the existing warning backlog is cleared.
       - name: cargo clippy --all-targets (engine)
@@ -135,6 +136,10 @@ jobs:
       - name: Import table check
         shell: pwsh
         run: ./scripts/check-windows-imports.ps1 -Exe target/release/limusic-native.exe
+
+      - name: LoopPlayer diagnostic import table check
+        shell: pwsh
+        run: ./scripts/check-windows-imports.ps1 -Exe target/release/examples/loop_video.exe
 
       # Both exes import the Visual C++ runtime, and karaoke's ONNX Runtime also the msvcp140 two;
       # a clean Windows has none of them. Taken from Visual Studio's redistributable folder, which
