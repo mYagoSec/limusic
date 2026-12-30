@@ -507,15 +507,10 @@ impl Out {
             self.ensure(s)?;
             let slot = s.source.active_slot();
             let Some(ctx) = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0) else {
-                drawn = size;
-                have = false;
-                if s.render_mode != FrameRenderMode::Auto {
-                    return Err(format!(
-                        "no MPV render context is available for the requested {:?} mode",
-                        s.render_mode
-                    ));
-                }
-                continue;
+                return Err(format!(
+                    "no MPV render context is available for active source slot {slot} in {:?} mode",
+                    s.render_mode
+                ));
             };
             // SAFETY: a live context, on its thread.
             let flags = unsafe { sys::mpv_render_context_update(ctx) };
