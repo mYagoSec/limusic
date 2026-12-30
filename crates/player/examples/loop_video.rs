@@ -96,6 +96,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     if seconds == 0 {
         return Err(invalid("duration must be greater than zero").into());
     }
+    let sample_duration = Duration::from_secs(seconds);
+    if Instant::now().checked_add(sample_duration).is_none() {
+        return Err(invalid("duration is too large").into());
+    }
 
     let player = LoopPlayer::with_hwdec(hwdec)?;
     let frames_seen = Arc::new(AtomicU64::new(0));
@@ -114,7 +118,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
 
     frames.show(Some((720, 720)));
-    player.load_file(&path)?;
+    if let Err(error) = player.load_file(&path) {
+        frames.show(None);
+        thread::sleep(Duration::from_secs(6));
+        let _ = player.stop();
+        return Err(error.into());
+    }
     println!(
         "Playing {path} muted, looping locally at 720x720; renderer={render_mode:?}, hwdec={}.",
         hwdec.label()
@@ -144,13 +153,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Exclude MPV startup and first-frame initialization from the steady-state measurement.
     frames_seen.store(0, Ordering::Relaxed);
     let sample_started = Instant::now();
-    let deadline = sample_started.checked_add(Duration::from_secs(seconds)).ok_or_else(|| {
-        io::Error::new(ErrorKind::InvalidInput, "duration is too large")
-    })?;
+    let Some(deadline) = sample_started.checked_add(sample_duration) else {
+        frames.show(None);
+        thread::sleep(Duration::from_secs(6));
+        let _ = player.stop();
+        return Err(invalid("duration is too large").into());
+    };
     let mut sample_started = sample_started;
 
     while Instant::now() < deadline {
-        thread::sleep(Duration::from_secs(1));
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        thread::sleep(remaining.min(Duration::from_secs(1)));
         if let Some(error) = frames.renderer_error() {
             frames.show(None);
             thread::sleep(Duration::from_secs(6));
