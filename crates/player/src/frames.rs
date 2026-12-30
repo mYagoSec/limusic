@@ -400,6 +400,14 @@ struct Out {
     last_glow: Option<Instant>,
 }
 
+struct ResetPending(Arc<AtomicBool>);
+
+impl Drop for ResetPending {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 impl Out {
     fn new(s: &Shared) -> Result<Self, String> {
         let gl = match s.render_mode {
@@ -597,13 +605,13 @@ impl Out {
             let video = self.video.clone();
             let pending = self.video_size_pending.clone();
             if let Err(error) = off_thread(s, move |s| {
+                let _reset_pending = ResetPending(pending);
                 let size = s.source.mpv_for_slot(slot).and_then(|mpv| {
                     let read =
                         |k| mpv.get_property::<i64>(k).ok().filter(|&v| v > 0).map(|v| v as u32);
                     read("dwidth").zip(read("dheight"))
                 });
                 *video.lock().unwrap() = size.map(|v| (v, slot));
-                pending.store(false, Ordering::Release);
             }) {
                 self.video_size_pending.store(false, Ordering::Release);
                 self.asked = None;
@@ -1547,6 +1555,7 @@ mod renderer_failure_tests {
             refused: [false; 2],
             gl: None,
             video: Arc::default(),
+            video_size_pending: Arc::new(AtomicBool::new(false)),
             asked: None,
             last_glow: None,
         };
