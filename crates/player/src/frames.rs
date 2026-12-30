@@ -20,7 +20,7 @@
 //! GPU memory).
 
 use std::ffi::{c_char, c_void, CStr};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -394,6 +394,8 @@ struct Out {
     /// The video's own size and the source slot it was read on, read off this thread (`off_thread`), and
     /// when it was last asked for.
     video: Arc<Mutex<Option<VideoSize>>>,
+    /// At most one off-thread MPV dimension query may be outstanding for this renderer.
+    video_size_pending: Arc<AtomicBool>,
     asked: Option<(usize, Instant)>,
     last_glow: Option<Instant>,
 }
@@ -423,6 +425,7 @@ impl Out {
             refused: [false; 2],
             gl,
             video: Arc::default(),
+            video_size_pending: Arc::new(AtomicBool::new(false)),
             asked: None,
             last_glow: None,
         };
@@ -584,14 +587,25 @@ impl Out {
     /// last answer meanwhile, none until the first.
     fn video_size(&mut self, s: &Arc<Shared>, slot: usize) -> Option<(u32, u32)> {
         let stale = self.asked.is_none_or(|(d, at)| d != slot || at.elapsed() >= SIZE_EVERY);
-        if stale {
+        if stale
+            && self
+                .video_size_pending
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
             self.asked = Some((slot, Instant::now()));
             let video = self.video.clone();
+            let pending = self.video_size_pending.clone();
             if let Err(error) = off_thread(s, move |s| {
-                let Some(mpv) = s.source.mpv_for_slot(slot) else { return };
-                let read = |k| mpv.get_property::<i64>(k).ok().filter(|&v| v > 0).map(|v| v as u32);
-                *video.lock().unwrap() = read("dwidth").zip(read("dheight")).map(|v| (v, slot));
+                let size = s.source.mpv_for_slot(slot).and_then(|mpv| {
+                    let read =
+                        |k| mpv.get_property::<i64>(k).ok().filter(|&v| v > 0).map(|v| v as u32);
+                    read("dwidth").zip(read("dheight"))
+                });
+                *video.lock().unwrap() = size.map(|v| (v, slot));
+                pending.store(false, Ordering::Release);
             }) {
+                self.video_size_pending.store(false, Ordering::Release);
                 self.asked = None;
                 tracing::warn!(%error, "video frames: could not schedule source-size query");
             }
@@ -1499,6 +1513,7 @@ mod renderer_failure_tests {
             refused: [false; 2],
             gl: None,
             video: Arc::default(),
+            video_size_pending: Arc::new(AtomicBool::new(false)),
             asked: None,
             last_glow: None,
         };
