@@ -15,6 +15,7 @@ SetCompressor /SOLID lzma
 !define EXE "limusic-native.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LimusicMyagoSec"
 !define LINK_KEY "Software\Classes\limusic-myagosec"
+!define KILL_MAIN_PROCESS_COMMAND "JAB0AGEAcgBnAGUAdAAgAD0AIAAkAGUAbgB2ADoATABJAE0AVQBTAEkAQwBfAFQAQQBSAEcARQBUAAoARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIAAtAEMAbABhAHMAcwBOAGEAbQBlACAAVwBpAG4AMwAyAF8AUAByAG8AYwBlAHMAcwAgAC0ARgBpAGwAdABlAHIAIAAiAE4AYQBtAGUAPQAnAGwAaQBtAHUAcwBpAGMALQBuAGEAdABpAHYAZQAuAGUAeABlACcAIgAgAHwACgAgACAAIAAgAFcAaABlAHIAZQAtAE8AYgBqAGUAYwB0ACAAewAgACQAXwAuAEUAeABlAGMAdQB0AGEAYgBsAGUAUABhAHQAaAAgAC0AaQBlAHEAIAAkAHQAYQByAGcAZQB0ACAAfQAgAHwACgAgACAAIAAgAEYAbwByAEUAYQBjAGgALQBPAGIAagBlAGMAdAAgAHsAIAAmACAAIgAkAGUAbgB2ADoAUwB5AHMAdABlAG0AUgBvAG8AdABcAFMAeQBzAHQAZQBtADMAMgBcAHQAYQBzAGsAawBpAGwAbAAuAGUAeABlACIAIAAvAFAASQBEACAAJABfAC4AUAByAG8AYwBlAHMAcwBJAGQAIAAvAFQAIAAvAEYAIAB8ACAATwB1AHQALQBOAHUAbABsACAAfQAKAA=="
 
 Name "${NAME}"
 OutFile "${OUT}"
@@ -80,10 +81,18 @@ Function InstallRunningPage
   pageDone:
 FunctionEnd
 
+Function KillMainApp
+  System::Call 'Kernel32::SetEnvironmentVariableW(w, w) i ("LIMUSIC_TARGET", "$INSTDIR\${EXE}").r0'
+  StrCmp $R0 0 killMainDone
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -EncodedCommand ${KILL_MAIN_PROCESS_COMMAND}'
+  Pop $R1
+  System::Call 'Kernel32::SetEnvironmentVariableW(w, p) i ("LIMUSIC_TARGET", 0).r0'
+  killMainDone:
+FunctionEnd
+
 Function KillRunningProcess
   Pop $R0
-  nsExec::ExecToLog '"$SYSDIR\TaskKill.exe" /IM "${EXE}" /T /F'
-  Pop $R1
+  Call KillMainApp
   Sleep 500
   Call IsMainAppBusy
   Pop $R2
@@ -126,8 +135,7 @@ Function ${un}WaitForApp
         MessageBox MB_YESNO|MB_ICONEXCLAMATION "Limusic is still running. Kill its process and continue installing?" IDYES killProcess
         Quit
       killProcess:
-        nsExec::ExecToLog '"$SYSDIR\TaskKill.exe" /IM "${EXE}" /T /F'
-        Pop $R2
+        Call KillMainApp
         Sleep 500
         Goto loop
     !else
