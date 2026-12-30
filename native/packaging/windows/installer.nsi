@@ -82,11 +82,13 @@ Function InstallRunningPage
 FunctionEnd
 
 Function KillMainApp
-  System::Call 'Kernel32::SetEnvironmentVariableW(w, w) i ("LIMUSIC_TARGET", "$INSTDIR\${EXE}").r0'
-  StrCmp $R0 0 killMainDone
+  ; Restrict termination to the process whose executable path is this fork's install path.
+  ; This avoids killing the upstream app if it shares the same image filename.
+  System::Call 'Kernel32::SetEnvironmentVariableW(w, w) i ("LIMUSIC_TARGET", "$INSTDIR\${EXE}").r9'
+  StrCmp $R9 0 killMainDone
   nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -EncodedCommand ${KILL_MAIN_PROCESS_COMMAND}'
-  Pop $R1
-  System::Call 'Kernel32::SetEnvironmentVariableW(w, p) i ("LIMUSIC_TARGET", 0).r0'
+  Pop $R8
+  System::Call 'Kernel32::SetEnvironmentVariableW(w, p) i ("LIMUSIC_TARGET", 0).r9'
   killMainDone:
 FunctionEnd
 
