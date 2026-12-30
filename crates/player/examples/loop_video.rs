@@ -16,7 +16,7 @@ use player::{FrameRenderMode, LoopHwdec, LoopPlayer};
 
 const USAGE: &str = concat!(
     "usage: loop_video <local-file.mp4> [seconds] [--renderer auto|gl|software] ",
-    "[--hwdec auto-safe|off]"
+    "[--hwdec auto-safe|off] [--min-frames n]"
 );
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 const FILETIME_TICKS_PER_SECOND: f64 = 10_000_000.0;
@@ -123,6 +123,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut seconds_seen = false;
     let mut render_mode = FrameRenderMode::Auto;
     let mut hwdec = LoopHwdec::AutoSafe;
+    let mut min_frames = 2_u64;
 
     while let Some(argument) = args.next() {
         match argument.as_str() {
@@ -160,6 +161,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                 };
             }
+            "--min-frames" => {
+                min_frames = args
+                    .next()
+                    .ok_or_else(|| invalid("--min-frames requires a positive integer"))?
+                    .parse::<u64>()?;
+                if min_frames == 0 {
+                    return Err(invalid("--min-frames must be greater than zero").into());
+                }
+            }
             value if value.starts_with('-') => {
                 return Err(invalid(format!("unknown option '{value}'. {USAGE}")).into());
             }
@@ -193,13 +203,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     let player = LoopPlayer::with_hwdec(hwdec)?;
     let frames_seen = Arc::new(AtomicU64::new(0));
     let frame_size = Arc::new(Mutex::new(None));
+    let last_frame_at = Arc::new(Mutex::new(None::<Instant>));
+    let largest_frame_gap = Arc::new(Mutex::new(Duration::ZERO));
 
     let count = frames_seen.clone();
     let size = frame_size.clone();
+    let last = last_frame_at.clone();
+    let largest_gap = largest_frame_gap.clone();
     let frames = player.video_frames_with_mode(
         render_mode,
         None,
         move |frame| {
+            let now = Instant::now();
+            let mut last = last.lock().unwrap();
+            if let Some(previous) = last.replace(now) {
+                let gap = now.saturating_duration_since(previous);
+                let mut largest = largest_gap.lock().unwrap();
+                *largest = (*largest).max(gap);
+            }
             count.fetch_add(1, Ordering::Relaxed);
             *size.lock().unwrap() = Some((frame.width, frame.height));
         },
@@ -239,8 +260,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         thread::sleep(Duration::from_millis(50));
     }
 
-    // Exclude MPV startup and first-frame initialization from the steady-state measurement.
+    // Exclude MPV startup and first-frame initialization from steady-state frame and gap metrics.
     frames_seen.store(0, Ordering::Relaxed);
+    *last_frame_at.lock().unwrap() = None;
+    *largest_frame_gap.lock().unwrap() = Duration::ZERO;
     let sample_started = Instant::now();
     let Some(deadline) = sample_started.checked_add(sample_duration) else {
         frames.show(None);
@@ -271,6 +294,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         sample_started = sample_finished;
         let delivered_fps = delivered_frames as f64 / elapsed.as_secs_f64().max(f64::EPSILON);
         let size = *frame_size.lock().unwrap();
+        let largest_gap_ms = largest_frame_gap.lock().unwrap().as_secs_f64() * 1000.0;
         let active_decoder = player.current_hwdec().unwrap_or_else(|| "unavailable".into());
         let current_metrics = process_metrics();
         let process_report = match (previous_metrics, current_metrics) {
@@ -301,11 +325,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    if total_frames < 2 {
+    if total_frames < min_frames {
         frames.show(None);
         thread::sleep(Duration::from_secs(6));
         player.stop()?;
-        let message = format!("only {total_frames} frames were delivered; expected at least 2");
+        let message = format!(
+            "only {total_frames} frames were delivered; expected at least {min_frames}"
+        );
         return Err(invalid(message).into());
     }
     frames.show(None);
