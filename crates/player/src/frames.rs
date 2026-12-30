@@ -506,7 +506,14 @@ impl Out {
             };
             self.ensure(s)?;
             let slot = s.source.active_slot();
-            let Some(ctx) = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0) else {
+            let mut ctx = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0);
+            if ctx.is_none() {
+                // A second deck may be published just after the first ensure pass. Re-check
+                // once on this render thread before treating the active slot as a real failure.
+                self.ensure(s)?;
+                ctx = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0);
+            }
+            let Some(ctx) = ctx else {
                 return Err(format!(
                     "no MPV render context is available for active source slot {slot} in {:?} mode",
                     s.render_mode
