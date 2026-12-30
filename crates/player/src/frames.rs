@@ -262,6 +262,11 @@ fn run(s: Arc<Shared>) {
                 return;
             }
         };
+        if let Err(error) = out.active_context(&s) {
+            drop(out);
+            renderer_failed(&s, error);
+            return;
+        }
         s.ctl.lock().unwrap().ready = true;
         off_thread(&s, |s| s.sync_visible());
         let result = out.pump(&s);
@@ -480,6 +485,29 @@ impl Out {
         Ok(())
     }
 
+    /// Resolve the active source context, retrying once if a deck was just published.
+    fn active_context(
+        &mut self,
+        s: &Shared,
+    ) -> Result<(usize, *mut sys::mpv_render_context), String> {
+        self.ensure(s)?;
+        let mut slot = s.source.active_slot();
+        let mut ctx = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0);
+        if ctx.is_none() {
+            // A second deck may be published just after the first ensure pass. Re-check once on
+            // this render thread before treating the active slot as a real failure.
+            self.ensure(s)?;
+            slot = s.source.active_slot();
+            ctx = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0);
+        }
+        ctx.map(|ctx| (slot, ctx)).ok_or_else(|| {
+            format!(
+                "no MPV render context is available for active source slot {slot} in {:?} mode",
+                s.render_mode
+            )
+        })
+    }
+
     /// Wait for something to draw, draw it, hand it over; return once the picture has been off
     /// screen for [`IDLE_GRACE`].
     fn pump(&mut self, s: &Arc<Shared>) -> Result<(), String> {
@@ -504,21 +532,7 @@ impl Out {
                 c.dirty = false;
                 (c.size, c.glow)
             };
-            self.ensure(s)?;
-            let slot = s.source.active_slot();
-            let mut ctx = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0);
-            if ctx.is_none() {
-                // A second deck may be published just after the first ensure pass. Re-check
-                // once on this render thread before treating the active slot as a real failure.
-                self.ensure(s)?;
-                ctx = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0);
-            }
-            let Some(ctx) = ctx else {
-                return Err(format!(
-                    "no MPV render context is available for active source slot {slot} in {:?} mode",
-                    s.render_mode
-                ));
-            };
+            let (slot, ctx) = self.active_context(s)?;
             // SAFETY: a live context, on its thread.
             let flags = unsafe { sys::mpv_render_context_update(ctx) };
             let fresh = flags & sys::mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME as u64 != 0;
