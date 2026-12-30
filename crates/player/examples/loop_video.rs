@@ -295,7 +295,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         println!(
             "delivered frames: {delivered_frames}; delivered FPS: {delivered_fps:.2}; \
-             sample: {:.2}s; last frame: {size:?}; hwdec-current: {active_decoder}{}",
+             largest frame gap: {largest_gap_ms:.1} ms; sample: {:.2}s; last frame: {size:?}; hwdec-current: {active_decoder}{}",
             elapsed.as_secs_f64(),
             process_report.map(|report| format!("; {report}")).unwrap_or_default()
         );
