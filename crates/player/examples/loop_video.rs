@@ -157,8 +157,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             let _ = player.stop();
             return Err(invalid(format!("video renderer failed: {error}")).into());
         }
-        let elapsed = sample_started.elapsed();
         let delivered_frames = frames_seen.swap(0, Ordering::Relaxed);
+        let sample_finished = Instant::now();
+        let elapsed = sample_finished.duration_since(sample_started);
+        sample_started = sample_finished;
         let delivered_fps = delivered_frames as f64 / elapsed.as_secs_f64().max(f64::EPSILON);
         let size = *frame_size.lock().unwrap();
         let active_decoder = player.current_hwdec().unwrap_or_else(|| "unavailable".into());
@@ -167,7 +169,6 @@ fn main() -> Result<(), Box<dyn Error>> {
              sample: {:.2}s; last frame: {size:?}; hwdec-current: {active_decoder}",
             elapsed.as_secs_f64()
         );
-        sample_started = Instant::now();
     }
 
     frames.show(None);
