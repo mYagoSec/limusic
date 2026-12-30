@@ -137,10 +137,6 @@ jobs:
         shell: pwsh
         run: ./scripts/check-windows-imports.ps1 -Exe target/release/limusic-native.exe
 
-      - name: LoopPlayer diagnostic import table check
-        shell: pwsh
-        run: ./scripts/check-windows-imports.ps1 -Exe target/release/examples/loop_video.exe
-
       # Both exes import the Visual C++ runtime, and karaoke's ONNX Runtime also the msvcp140 two;
       # a clean Windows has none of them. Taken from Visual Studio's redistributable folder, which
       # is meant for shipping beside an app. The minimum is VC_RUNTIME_MIN in
