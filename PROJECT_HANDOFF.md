@@ -791,7 +791,8 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
    - Evita deixar vídeo decodificando depois que o renderer que o consumia falhou, tanto no caminho de clipes musicais quanto no LoopPlayer.
 2. **Falha explícita quando não existe contexto para o slot ativo**
    - `Out::pump` agora retorna erro se, após tentar os backends/fallbacks, não existir contexto MPV para o slot ativo. Antes, no modo Auto, esse caso podia marcar o slot como recusado e continuar aguardando sem produzir quadros.
-   - O erro segue o mesmo caminho de desligamento seguro da fonte.
+   - Depois de descobrir qual slot está ativo, o renderer faz uma segunda passada de `ensure` se o contexto ainda não estiver presente. Isso cobre a janela em que o segundo deck é publicado logo depois da primeira passada; somente então a ausência persistente vira erro. A troca de deck não deve ser confundida com falha real.
+   - O erro persistente segue o mesmo caminho de desligamento seguro da fonte.
 3. **Medição de FPS com limites de amostra alinhados**
    - `crates/player/examples/loop_video.rs`: o contador é trocado e o timestamp final do intervalo é capturado antes de consultar propriedades/formatar a saída; esse tempo de diagnóstico passa a pertencer ao intervalo seguinte, sem contar frames nele e deixar o tempo fora do denominador.
    - O sleep de cada amostra é limitado ao tempo que resta da duração configurada; o benchmark não acrescenta mais um segundo inteiro ao final.
@@ -813,6 +814,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - `5ae0bc6672e57d9055270f3d61840bdbf43ed002` — `test(player): cover auto renderer missing context failure`.
 - `e75130674fbdf251323be0d3d8e78e20ffd95be4` — `fix(test): keep renderer failure cases in module`.
 - `c31399e2b9ee97a2a6a1c52a98469db7bdc3721b` — `style(player): normalize renderer regression tests`.
+- `883be2fca0601bfcfa933e6a961574e968f357ee` — `fix(player): retry context setup after deck publication`.
 
 **Arquivos de código afetados**
 - `crates/player/src/frames.rs`: falha e desligamento seguros, contexto ausente, testes.
@@ -821,7 +823,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Nenhuma modificação no caminho de áudio, decks, UI, providers, biblioteca, scrobbling ou dependências.
 
 **Validação — distinção obrigatória**
-- Compare GitHub confirmou a branch sem divergência em relação ao commit verde base `24548aa7d5ceff74c6a923c279d6119ab9c062b6`; as mudanças listadas acima estão no diff posterior.
+- Compare GitHub confirmou a branch sem divergência em relação ao commit verde base `24548aa7d5ceff74c6a923c279d6119ab9c062b6`; as mudanças listadas acima estão no diff posterior. O HEAD de código ao iniciar este registro foi `883be2fca0601bfcfa933e6a961574e968f357ee`; o commit documental atualiza este mesmo handoff em seguida.
 - `Checks` run [52632051065](https://github.com/mYagoSec/limusic/actions/runs/52632051065), no SHA `24548...`: sucesso em `cargo fmt --all --check`, scripts, `cargo test --all`, `cargo check -p player --examples` e `cargo clippy`.
 - `Native app` run [52632051074](https://github.com/mYagoSec/limusic/actions/runs/52632051074), no mesmo SHA: os três jobs passaram — testes/build nativos Windows, import table, package, NSIS Setup e smoke de instalar/self-check/desinstalar preservando canários upstream.
 - Esses dois runs são **históricos** e não validam os novos commits.
