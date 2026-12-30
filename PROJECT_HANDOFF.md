@@ -917,3 +917,22 @@ Os identificadores técnicos atuais do fork são `com.myagosec.limusic` (perfil/
 
 Comece pela verificação do estado atual do repositório e do código. Só depois decida o que fazer. Não pergunte novamente algo que já esteja respondido no histórico ou no handoff. Seja honesto sobre limitações e não prometa trabalho em segundo plano.
 ```
+
+---
+
+### 2026-12-29 — validação manual Windows consolidada no workflow Native app
+
+**Mudança**
+- `.github/workflows/native.yml` agora inclui, antes de compilar/empacotar o app, a validação do workspace raiz no mesmo runner Windows/MSVC: `cargo fmt --all --check`, scripts Node, `cargo test --all`, `cargo check -p player --examples` e `cargo clippy --all-targets` (este último continua informativo, conforme a política existente de warnings).
+- O teste de engine injeta o diretório `.libmpv` no `PATH`, pois seus binários de teste carregam `libmpv-2.dll`.
+- A execução manual de `Native app` passa a ser a única entrada manual necessária para testar engine + build nativo + Setup + smoke de instalação. O workflow `Checks` continua como verificação automática em atualizações de PR.
+
+**Validação**
+- Alteração de workflow e documentação revisada estaticamente.
+- Ainda não foi executada em Actions. Não atribuir resultado ao HEAD até o run manual no branch `work/continuity-handoff`.
+- O workflow continua exclusivamente Windows 10/11 x64 e o único artefato de produto segue sendo o Setup NSIS. Nenhum build ou pacote Linux/macOS/ZIP foi adicionado.
+- Não há alteração no código de reprodução, em provedores, UI, cache ou scrobbling.
+
+**Próximo passo**
+- Executar manualmente **Actions → Native app**, selecionando o branch `work/continuity-handoff`. O run deve incluir as verificações de engine, construir o app, gerar `limusic-native-setup.exe` e executar o smoke de instalação/desinstalação. Depois do run, verificar todos os jobs e baixar somente o artefato `limusic-native-windows-setup`.
+- Se o run passar, entregar o Setup para teste real no Windows e continuar com a matriz física V1. Se falhar, corrigir o primeiro erro real e repetir.

@@ -8,9 +8,9 @@ name: Native app
 # This is a test pipeline, not a release: it does not sign, publish or enable automatic updates.
 # The Setup artifact is named limusic-native-windows-setup and contains limusic-native-setup.exe.
 #
+# The root engine workspace and the native GPUI app are validated on the same Windows/MSVC runner.
 # Native cargo commands run inside native/: its .cargo/config.toml keeps the native app and
-# limusic-login in the same target directory. The root engine workspace is tested separately by
-# checks.yml on Windows with the same MSVC/libmpv setup.
+# limusic-login in the same target directory. checks.yml remains the automatic PR-update check.
 on:
   push:
     branches: [dev]
@@ -70,6 +70,31 @@ jobs:
       - name: Player-cipher registry
         shell: bash
         run: ./scripts/bake-cipher.sh
+
+      # Keep a manual Windows dispatch useful on its own: validate the root engine workspace
+      # before compiling and packaging the native app. The separate Checks workflow still runs
+      # on pull-request updates, but its manual trigger is not present on the repository default
+      # branch, so this is the single supported manual validation entry point.
+      - name: cargo fmt --all --check (engine)
+        run: cargo fmt --all --check
+
+      - name: The bots' scripts
+        run: node --test .github/scripts/*.test.cjs
+
+      # The engine test binaries load libmpv-2.dll when they start.
+      - name: cargo test --all (engine)
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ github.workspace }}\.libmpv;$env:PATH"
+          cargo test --all
+
+      - name: cargo check -p player --examples
+        run: cargo check -p player --examples
+
+      # Reporting only until the existing warning backlog is cleared.
+      - name: cargo clippy --all-targets (engine)
+        run: cargo clippy --all-targets
+        continue-on-error: true
 
       - name: cargo fmt --check (native)
         working-directory: native
