@@ -979,3 +979,12 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 **Validação**
 - Revisão estática dos pontos `load_with`, `load_overlapping`, `preload`, `Event::FileLoaded` e `EndFile(EOF)`.
 - `cargo fmt`, testes, build Windows e teste manual continuam não executados; aguardar CI e validação física.
+
+---
+
+### 2026-12-29 — invalidação também no início de crossfade manual e falha fatal
+
+- Na troca manual com crossfade, o deck de saída continua tocando até o novo arquivo abrir. A UI, porém, já pode ter mudado para a faixa escolhida; agora o token do deck de saída também é invalidado antes do `loadfile` no deck de entrada, impedindo que um quadro antigo seja drenado depois de `Picture::leave()`.
+- No caminho de erro fatal do deck ativo (`wait_event` retorna erro para `TrackFailed`/`AudioDeviceLost`), a geração também é invalidada antes de enviar o evento à camada superior.
+- O pré-carregamento automático continua sem invalidar o deck ativo; o quadro da faixa atual permanece enquanto o lookahead abre. Apenas a troca manual invalida o deck de saída antecipadamente.
+- Validação ainda estática; CI, compilação, testes e regressões de vídeo permanecem pendentes.

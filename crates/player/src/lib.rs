@@ -886,6 +886,10 @@ impl Player {
             .preload_armed
             .store(self.decks.preload_gen.load(Ordering::SeqCst), Ordering::SeqCst);
         self.decks.manual_fade_ms.store((fade * 1000.0) as u64, Ordering::Release);
+        // The UI has already moved to the manually selected track while the outgoing deck keeps
+        // playing during the overlap. Stop accepting its queued pictures before the UI can drain
+        // one after Picture::leave().
+        bump_frame_generation(&self.decks, 1 - deck);
         bump_frame_generation(&self.decks, deck);
         mpv.command("loadfile", &refs)?;
         Ok(())
@@ -1926,6 +1930,10 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                     let _ = tx.send(PlayerEvent::LookaheadFailed(friendly_error(&e)));
                     continue;
                 }
+                // The active track ended with an error rather than a normal EOF. The UI will
+                // recover/advance from this event, so invalidate any picture callback already
+                // waiting from the failed source before sending it.
+                bump_frame_generation(&decks, deck);
                 let ev = if is_ao_init_failed(&e) {
                     PlayerEvent::AudioDeviceLost
                 } else {
