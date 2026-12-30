@@ -1102,3 +1102,48 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 **PR**
 - PR #1 permanece `open`, `draft=true`, `merged=false`, base `dev`. Não mesclar sem aprovação explícita.
 - Esta entrada valida o código no commit `6d2a4fe...`. A atualização deste handoff é documental e não altera o código testado.
+
+---
+
+### 2026-12-30 — confirmação do Setup mais recente e plano de validação manual
+
+**Estado do repositório**
+- Branch: `work/continuity-handoff`.
+- HEAD antes desta atualização documental: `115e0939fd9beee1f97d1a2b2a7811f153451a48`.
+- O commit `115e0939` contém somente alterações em `PROJECT_HANDOFF.md`; o código do aplicativo continua exatamente no commit pai `6d2a4feaaaeebd43e2f9587be48faa441c1d39f1`.
+- Versão declarada em `native/Cargo.toml`: `2.1.0-beta.1`.
+- PR #1 permanece aberto, Draft e não mesclado. Não mesclar sem aprovação explícita.
+
+**Validação mais recente do CI**
+- `Checks` — run `52750066899`: sucesso.
+- `Native app` — run `52750067028`: sucesso nos três jobs `windows`, `windows-setup` e `windows-installer-smoke`.
+- O engine passou formatação, scripts, `cargo test --all` e verificação dos exemplos do player. Clippy continua informativo (`continue-on-error`) por avisos preexistentes.
+- Native: `cargo fmt --check` passou; 364 testes nativos passaram; 86 testes de karaoke passaram; builds release de `limusic-login` e `limusic-native`, verificação da tabela de imports e empacotamento passaram.
+- O smoke do LoopPlayer usou somente o fixture MP4 sintético local, renderizador por software e hwdec desligado, durante 5 s; entregou 23 quadros e encerrou liberando o renderer.
+- O smoke do Setup instalou silenciosamente, executou `--self-check`, desinstalou e preservou as canaries do app original e os dados do usuário. Isso valida o instalador no runner limpo, não substitui validação interativa no PC do usuário.
+
+**Artefato exato**
+- Artifact: `limusic-native-windows-setup`, ID `18242199577`.
+- Run: `52750067028`; HEAD de build: `115e0939fd9beee1f97d1a2b2a7811f153451a48` (código idêntico a `6d2a4fe`).
+- Tamanho do ZIP de transporte do artifact: 75.661.175 bytes; digest informado pelo GitHub para o artifact: `sha256:b88ceb081eea91205fe91108f8d8749590a695b34e0ece5872c6513ba87ca0d6`.
+- O ZIP do GitHub contém somente `limusic-native-setup.exe`; não é uma versão portátil. Expiração indicada: `2027-01-13T13:09:43Z`.
+- Workflow: https://github.com/mYagoSec/limusic/actions/runs/52750067028
+
+**O que o Setup atual permite validar manualmente**
+- Inicialização e primeira janela; autenticação Google pelo menu da conta, quando aplicável.
+- Reprodução normal a partir de Home e Search: play/pause, próximo/anterior, volume e seek.
+- Regressão do clipe musical já existente: alternância Song/Video, seek, troca de faixa e modo teatro; observar sincronização, congelamento ou quadro preto.
+- Teclas multimídia e controles de reprodução do Windows; mover, redimensionar, maximizar, minimizar e fechar a janela.
+- O perfil do fork permanece separado do perfil upstream. A instalação normal não importa contas nem credenciais do aplicativo original; usos anteriores do próprio fork continuam no perfil do fork.
+
+**Limite importante do artefato**
+- O Setup contém o app e seus arquivos de runtime; não inclui `loop_video.exe` nem oferece controle de LoopPlayer na interface.
+- O exemplo `crates/player/examples/loop_video.rs` é uma ferramenta de desenvolvimento usada no CI. Portanto, não pedir ao usuário para procurar uma opção de capa animada, Artist Hero ou benchmark LoopPlayer nesta build.
+- Apple Motion Artwork, Tidal Video Cover, Spotify Canvas, Artist Hero Video, Best Part e o novo vidro ainda não estão integrados como funcionalidades de interface nesta etapa. Last.fm/ListenBrainz e demais recursos herdados devem ser preservados; não foram objeto desse smoke específico.
+
+**Próximos gates — continuam pendentes**
+- V1 físico no Windows: medir CPU/RAM/GPU nas quatro combinações GL/software × hwdec auto-safe/off.
+- V2 físico: confirmar loop contínuo sem salto nem quadro preto.
+- Sessão de 60 min, orçamento de memória após liberar o renderer e 100 trocas de clipe com liberação de threads/texturas/contextos.
+- Regressão do clipe musical existente, seek, troca de faixa, crossfade e modo teatro em vídeos reais.
+- O smoke automatizado de 5 s não aprova nenhum desses gates físicos. Não iniciar Providers/Animated Artwork antes deles.
