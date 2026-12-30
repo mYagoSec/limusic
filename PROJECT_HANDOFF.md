@@ -791,6 +791,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
    - `crates/player/src/frames.rs`: `renderer_failed` grava `renderer_error`, limpa `ready/running`, libera o lock e agenda `sync_visible()` fora da thread de renderização. Assim, a fonte recebe `vid=no` depois da falha, em vez de continuar decodificando sem consumidor de quadros.
    - `run()` agora resolve e valida o contexto do slot ativo antes de publicar `ready=true`; um backend/contexto ausente não chega a habilitar a decodificação.
    - `Out::active_context` concentra a resolução do contexto, tenta novamente após `ensure` e relê o slot ativo depois da segunda tentativa. Isso reduz o risco de tratar a publicação/troca normal do deck de crossfade como falha de renderer.
+   - O loop de renderização agora reinicia `drawn/have` quando o slot ativo muda. O estado “já tenho um quadro” passa a pertencer ao contexto MPV correspondente, evitando reutilizar o histórico do deck anterior durante crossfade. A troca de slot também libera o throttling de glow para o novo contexto.
    - Se o contexto continuar ausente no modo Auto, o renderer retorna erro em vez de ficar aguardando indefinidamente. O áudio não é alterado por esse caminho.
 
 2. **Tratamento explícito de falha ao criar threads auxiliares**
@@ -818,6 +819,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - Falha do renderer desliga visibilidade em outra thread e deixa `ready/running` falsos.
 - Contexto ausente falha no modo Auto em vez de esperar indefinidamente.
 - Slot ativo é reconsultado após a tentativa de recuperação de contexto.
+- Trocar de slot MPV limpa o histórico de quadros do deck anterior; acordar no mesmo slot preserva o quadro já entregue.
 - Apenas uma consulta de tamanho pode ficar pendente; o sinalizador pode ser liberado e reivindicado novamente.
 - Smoke do LoopPlayer também confere `access-references=false`, além de mute/pause/hwdec.
 - Testes escritos não equivalem a testes executados.
@@ -834,6 +836,7 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 - `65a427ce3c34f1ae7501f8417426b66688c658b4` — `fix(player): back off after size query spawn failure`.
 - `750c98bd5fa6191beeb51900180951acb3f11f25` — `test(player): avoid debug bound in context failure assertion`.
 - `15572c8a797ce23f2bb983c0bba88c529acba003` — `fix(player): block remote references in loop media`.
+- `2c5c9c6e83aa5258debd56098087970c2fb383dd` — `fix(player): reset frame history when crossfade deck changes`.
 
 **Arquivos de código afetados**
 - `crates/player/src/frames.rs`: contexto ativo, falhas, off-thread Result, consultas de tamanho limitadas e testes.
