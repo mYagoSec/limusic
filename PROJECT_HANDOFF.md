@@ -1049,3 +1049,26 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 **Estado do PR**
 - PR #1 continua `open`, `draft=true`, `merged=false`, base `dev`. Não mesclar sem aprovação explícita.
 - Esta atualização do handoff é documental e registra a validação já concluída no commit de código acima; o resultado do CI não deve ser atribuído a um commit de código posterior diferente.
+---
+
+### 2026-12-30 — LoopPlayer por ID de playlist e métricas V1
+
+**Correlação correta do carregamento**
+- `crates/player/src/loops.rs`: o `LoopPlayer` deixou de confiar apenas no caminho do arquivo. Cada `load_file` captura o ID exclusivo da entrada de playlist do MPV; o epoch só fica pronto quando `FILE_LOADED` corresponde a esse mesmo ID.
+- Uma thread dedicada recebe `START_FILE`, `FILE_LOADED`, `QUEUE_OVERFLOW` e `SHUTDOWN`. Um evento atrasado de uma entrada anterior — inclusive quando o mesmo caminho é carregado novamente — não pode liberar quadros para o arquivo novo. `stop` e overflow invalidam o epoch; a destruição do player encerra e aguarda a thread.
+- O teste `loop_frames_wait_for_the_matching_file_loaded_event` cobre a troca de IDs, o evento atrasado e a invalidação após stop.
+
+**Medição V1**
+- `crates/player/examples/loop_video.rs` reporta quadros/FPS e, no Windows, CPU do processo por núcleo, working set e pico de memória antes, durante e depois da liberação do renderer.
+- O exemplo continua aceitando duração configurável (padrão de uma hora), `--renderer auto|gl|software` e `--hwdec auto-safe|off`. Isso prepara as quatro combinações GL/software × decoder automático/desligado, mas não substitui a medição física.
+
+**Validação até este marco**
+- `Checks` run `52717894297` no commit `b7c4a34bbafc53bb56d457703b223acdc0c249e7`: sucesso.
+- `Native app` run `52717894304`: a primeira tentativa encontrou a falha intermitente preexistente `eq::tests::no_change_clicks`; a segunda tentativa passou `cargo test --all (engine)`, `cargo check -p player --examples`, Clippy e `cargo fmt --check (native)`. O teste/build release nativo ainda estava em execução quando este handoff foi preparado; não atribuir resultado verde completo a esse run.
+
+### 2026-12-30 — smoke real do LoopPlayer no CI Windows
+
+- Adicionado `crates/player/tests/fixtures/loop-smoke.mp4`, um MP4 sintético H.264 (64×36, 4 FPS, 2 s, 8 quadros; 4.281 bytes; SHA-256 `e8f80384a7025b4a5fd0ebbabf12745cf4200a0a898c16d4cc74e0ebd9040f7d`). Não contém material de terceiros.
+- O workflow `Native app` executa o exemplo durante 5 s com `--renderer software --hwdec off`. O próprio exemplo falha quando menos de dois quadros são entregues, portanto essa etapa testa MPV, o evento de carregamento/ID da playlist e a entrega real de quadros — não apenas compilação.
+- A validação desse novo smoke e a reinstalação NSIS no HEAD deste marco ainda estão pendentes do workflow acionado pelo commit correspondente.
+- V1/V2 em hardware físico, execução contínua de 60 minutos, 100 trocas e regressões do clipe musical/crossfade/teatro continuam pendentes. Não iniciar Providers/Animated Artwork antes desses gates.

@@ -249,6 +249,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err(invalid("duration is too large").into());
     };
     let mut sample_started = sample_started;
+    let mut total_frames = 0_u64;
     let mut previous_metrics = process_metrics();
     let mut cpu_percent_sum = 0.0_f64;
     let mut cpu_sample_count = 0_u64;
@@ -264,6 +265,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Err(invalid(format!("video renderer failed: {error}")).into());
         }
         let delivered_frames = frames_seen.swap(0, Ordering::Relaxed);
+        total_frames = total_frames.saturating_add(delivered_frames);
         let sample_finished = Instant::now();
         let elapsed = sample_finished.duration_since(sample_started);
         sample_started = sample_finished;
@@ -299,6 +301,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
+    if total_frames < 2 {
+        frames.show(None);
+        thread::sleep(Duration::from_secs(6));
+        player.stop()?;
+        let message = format!("only {total_frames} frames were delivered; expected at least 2");
+        return Err(invalid(message).into());
+    }
     frames.show(None);
     thread::sleep(Duration::from_secs(6));
     player.stop()?;
@@ -324,6 +333,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             )
         );
     }
-    println!("Loop test finished; video rendering was hidden and released.");
+    println!("Loop test delivered {total_frames} frames; video rendering was hidden and released.");
     Ok(())
 }

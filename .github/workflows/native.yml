@@ -91,6 +91,14 @@ jobs:
       - name: cargo check -p player --examples
         run: cargo check -p player --examples
 
+      # Exercise MPV FileLoaded/playlist identity and the software frame renderer on a real local
+      # (synthetic, tiny) MP4; compile-only example validation cannot catch those runtime failures.
+      - name: LoopPlayer local MP4 smoke (software renderer)
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ github.workspace }}\.libmpv;$env:PATH"
+          cargo run -p player --example loop_video -- crates/player/tests/fixtures/loop-smoke.mp4 5 --renderer software --hwdec off
+
       # Reporting only until the existing warning backlog is cleared.
       - name: cargo clippy --all-targets (engine)
         run: cargo clippy --all-targets

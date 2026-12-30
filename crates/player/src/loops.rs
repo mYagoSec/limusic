@@ -470,8 +470,8 @@ mod epoch_tests {
         assert_eq!(ready_generation(&generation), Some(5));
 
         state.expected = None;
-        state.loading_entry_id = None;
         invalidate_generation(&generation);
+        assert!(!state.file_loaded(&generation), "a stopped player ignores a late FileLoaded");
         assert_eq!(ready_generation(&generation), None, "stop invalidates the current frame");
     }
 }
