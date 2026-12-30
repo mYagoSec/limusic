@@ -777,71 +777,89 @@ Perguntar somente quando forem realmente bloqueadoras; não repetir decisões j�
 
 ---
 
-### 2026-12-29 — robustez do renderer e encerramento do benchmark V1 (código implementado; validação pendente)
+### 2026-12-29 — robustez do renderer, isolamento local e benchmark V1 (implementado; validação pendente)
 
-**Estado confirmado antes das alterações**
+**Estado confirmado antes desta unidade**
 - Fork: `mYagoSec/limusic`.
 - Branch: `work/continuity-handoff`; PR #1 para `dev`, aberta e em draft.
-- Última CI completa verde verificada: SHA `24548aa7d5ceff74c6a923c279d6119ab9c062b6`; as mudanças seguintes ainda não tinham Actions associado.
-- A revisão do código real identificou casos de falha do renderer e de encerramento prematuro do benchmark que não estavam cobertos pelos testes anteriores.
+- Última CI completa verde consultada: SHA `24548aa7d5ceff74c6a923c279d6119ab9c062b6`. As alterações desta unidade são posteriores e não têm CI correspondente.
+- Inspecionei o código real de `frames.rs`, `loops.rs`, `loop_video.rs`, `video.rs`, o caminho de criação/publicação do segundo deck em `lib.rs` e os workflows Windows.
 
-**Correções de código desta unidade**
-1. **Desligamento da fonte após falha do renderer**
-   - `crates/player/src/frames.rs`: `renderer_failed` agora grava o erro, limpa `ready/running`, libera o lock e agenda `sync_visible()` em outra thread. A fonte volta a receber `vid=no`; a thread de renderização não chama diretamente propriedades MPV potencialmente bloqueantes.
-   - Evita deixar vídeo decodificando depois que o renderer que o consumia falhou, tanto no caminho de clipes musicais quanto no LoopPlayer.
-2. **Falha explícita quando não existe contexto para o slot ativo**
-   - `Out::pump` agora retorna erro se, após tentar os backends/fallbacks, não existir contexto MPV para o slot ativo. Antes, no modo Auto, esse caso podia marcar o slot como recusado e continuar aguardando sem produzir quadros.
-   - Depois de descobrir qual slot está ativo, o renderer faz uma segunda passada de `ensure` se o contexto ainda não estiver presente. Isso cobre a janela em que o segundo deck é publicado logo depois da primeira passada; somente então a ausência persistente vira erro. A troca de deck não deve ser confundida com falha real.
-   - O erro persistente segue o mesmo caminho de desligamento seguro da fonte.
-3. **Medição de FPS com limites de amostra alinhados**
-   - `crates/player/examples/loop_video.rs`: o contador é trocado e o timestamp final do intervalo é capturado antes de consultar propriedades/formatar a saída; esse tempo de diagnóstico passa a pertencer ao intervalo seguinte, sem contar frames nele e deixar o tempo fora do denominador.
-   - O sleep de cada amostra é limitado ao tempo que resta da duração configurada; o benchmark não acrescenta mais um segundo inteiro ao final.
-4. **Limpeza em falha do exemplo**
-   - Se `load_file` falhar depois de o renderer ter sido iniciado, o exemplo agora esconde o vídeo, aguarda a janela de liberação de contexto e tenta parar o MPV em vez de sair deixando a thread de renderização viva.
-   - A duração é validada antes da inicialização; o caminho de overflow após o aquecimento também faz o encerramento explícito.
-5. **Testes**
-   - Teste simulado confirma que uma falha de renderer desliga a visibilidade da fonte e que a chamada ocorre em outra thread, além de validar `ready/running/error`.
-   - Segundo teste monta um renderer Auto sem contexto de origem e exige que `pump` retorne erro em vez de aguardar indefinidamente.
-   - Ajustes de espaçamento nos módulos de teste de `loops.rs` e `frames.rs`; isto é revisão de fonte, não execução de rustfmt.
+**Correções implementadas**
+
+1. **Falha segura do renderer**
+   - `crates/player/src/frames.rs`: `renderer_failed` grava `renderer_error`, limpa `ready/running`, libera o lock e agenda `sync_visible()` fora da thread de renderização. Assim, a fonte recebe `vid=no` depois da falha, em vez de continuar decodificando sem consumidor de quadros.
+   - `run()` agora resolve e valida o contexto do slot ativo antes de publicar `ready=true`; um backend/contexto ausente não chega a habilitar a decodificação.
+   - `Out::active_context` concentra a resolução do contexto, tenta novamente após `ensure` e relê o slot ativo depois da segunda tentativa. Isso reduz o risco de tratar a publicação/troca normal do deck de crossfade como falha de renderer.
+   - Se o contexto continuar ausente no modo Auto, o renderer retorna erro em vez de ficar aguardando indefinidamente. O áudio não é alterado por esse caminho.
+
+2. **Tratamento explícito de falha ao criar threads auxiliares**
+   - `off_thread` agora retorna `std::io::Result`, e os três chamadores tratam erros de criação de thread.
+   - Falha ao agendar a atualização de visibilidade impede que o renderer continue como se tudo estivesse pronto; falha ao agendar uma consulta de dimensões é registrada.
+   - A tentativa de consultar tamanho não é refeita em cada frame quando o sistema não consegue criar thread; o timestamp preserva o intervalo de atualização antes de nova tentativa.
+
+3. **Consultas assíncronas de tamanho limitadas**
+   - `Out` possui um sinalizador atômico `video_size_pending`: no máximo uma consulta de dimensões MPV fica pendente por renderer.
+   - `ResetPending` usa RAII para limpar o sinalizador mesmo se a closure terminar por unwind; falha ao criar a thread também limpa o sinalizador.
+   - Isso evita acumular threads MPV concorrentes e reduz respostas fora de ordem entre os dois slots durante crossfade/troca de vídeo.
+   - Teste unitário garante que só uma consulta pode ser reivindicada e que o sinalizador é liberado para a próxima.
+
+4. **Benchmark V1**
+   - `crates/player/examples/loop_video.rs`: a troca do contador e a captura do instante final da amostra ocorrem antes das consultas de diagnóstico/impressão; o tempo dessas operações fica no intervalo seguinte e entra no denominador correto.
+   - A espera de cada amostra é limitada ao tempo restante, sem acrescentar até um segundo à duração total.
+   - Overflow de duração é validado antes da inicialização e novamente no início real da amostra. Falha em `load_file` esconde o vídeo, dá tempo para liberar contextos e tenta parar o MPV antes de sair.
+
+5. **Isolamento do conteúdo local**
+   - `crates/player/src/loops.rs`: além de rejeitar URL/diretório/caminho inexistente em `canonical_local_file`, a instância MPV define `access-references=no`.
+   - Isso impede que uma playlist/referência dentro de um arquivo local abra URLs externas. Também desativa referências/recursos como ordered chapters e arquivos de referência, que o LoopPlayer decorativo não precisa.
+   - O teste de inicialização verifica que a propriedade está desativada. Base técnica: manual oficial MPV, seção `--access-references`: https://mpv.io/manual/stable/#options-access-references. O manual explica que a opção desativa o seguimento de referências e cita playlists locais que contêm URLs.
+
+**Testes adicionados/ajustados no código**
+- Falha do renderer desliga visibilidade em outra thread e deixa `ready/running` falsos.
+- Contexto ausente falha no modo Auto em vez de esperar indefinidamente.
+- Slot ativo é reconsultado após a tentativa de recuperação de contexto.
+- Apenas uma consulta de tamanho pode ficar pendente; o sinalizador pode ser liberado e reivindicado novamente.
+- Smoke do LoopPlayer também confere `access-references=false), além de mute/pause/hwdec.
+- Testes escritos não equivalem a testes executados.
 
 **Commits de código desta unidade**
-- `116f886f9c6dd8a16afc82e7e2ddac20f5a134e7` — `fix(player): hide video after frame renderer failure`.
-- `cfb4b2485bef20141a100df9a90acd78d9d56282` — `test(player): assert renderer failure disables video off-thread`.
-- `8972ca73fcf95021d605b259353566ee9d186bb7` — `fix(player): align loop benchmark sample boundaries`.
-- `5dcde380d8f8dd3bc806690dc78bff973534afae` — `fix(player): fail safely without an active video context`.
-- `00b7cc1e3bd1d3cc2e8589c032f0347363bacacf` — `style(player): separate loop player tests`.
-- `4f26f89fea30a7275c8c7971a217fd34863fd41a` — `fix(player): clean up failed loop video startup`.
-- `5ae0bc6672e57d9055270f3d61840bdbf43ed002` — `test(player): cover auto renderer missing context failure`.
-- `e75130674fbdf251323be0d3d8e78e20ffd95be4` — `fix(test): keep renderer failure cases in module`.
-- `c31399e2b9ee97a2a6a1c52a98469db7bdc3721b` — `style(player): normalize renderer regression tests`.
-- `883be2fca0601bfcfa933e6a961574e968f357ee` — `fix(player): retry context setup after deck publication`.
+- `23124967c8854e6efdc43b72b57c51ba2864e8b3` — `fix(player): require active render context before enabling video`.
+- `f1f103dc2ac2fee80d33fc4755bfc8b3ce863bd0` — `test(player): cover active deck changes during context retry`.
+- `31888e57424c608d3e89eea86e6bce62ecf10b63` — `fix(player): report frame worker spawn failures`.
+- `d9e861a270a9873bc7bf2092bf4c9039ad137993` — `style(player): format active slot retry test`.
+- `747732dbf14b8f0c13fd9edb7072cc7e8c84d5b0` — `fix(player): serialize video size queries`.
+- `8b226deda8d1e7808aa8e45e90c2f29a894ea08f` — `fix(player): bound pending video size queries`.
+- `1c04c6eb138069be89b37efc4f682cded8c5e636` — `test(player): prevent overlapping video size queries`.
+- `e73d6f1d1d4737e9c71b65f33d4367bc9d478d2c` — `fix(test): import atomic flag in renderer tests`.
+- `65a427ce3c34f1ae7501f8417426b66688c658b4` — `fix(player): back off after size query spawn failure`.
+- `750c98bd5fa6191beeb51900180951acb3f11f25` — `test(player): avoid debug bound in context failure assertion`.
+- `15572c8a797ce23f2bb983c0bba88c529acba003` — `fix(player): block remote references in loop media`.
 
 **Arquivos de código afetados**
-- `crates/player/src/frames.rs`: falha e desligamento seguros, contexto ausente, testes.
-- `crates/player/examples/loop_video.rs`: amostragem, duração e cleanup.
-- `crates/player/src/loops.rs`: somente espaçamento entre testes nesta unidade.
-- Nenhuma modificação no caminho de áudio, decks, UI, providers, biblioteca, scrobbling ou dependências.
+- `crates/player/src/frames.rs`: contexto ativo, falhas, off-thread Result, consultas de tamanho limitadas e testes.
+- `crates/player/src/loops.rs`: bloqueio de referências externas e teste de configuração.
+- A etapa anterior também modificou `crates/player/examples/loop_video.rs` para medição/limpeza de falhas.
+- Sem dependências novas, sem alterações ao motor de áudio, UI, providers, biblioteca ou scrobbling.
 
-**Validação — distinção obrigatória**
-- Compare GitHub confirmou a branch sem divergência em relação ao commit verde base `24548aa7d5ceff74c6a923c279d6119ab9c062b6`; as mudanças listadas acima estão no diff posterior. O HEAD de código ao iniciar este registro foi `883be2fca0601bfcfa933e6a961574e968f357ee`; o commit documental atualiza este mesmo handoff em seguida.
-- `Checks` run [52632051065](https://github.com/mYagoSec/limusic/actions/runs/52632051065), no SHA `24548...`: sucesso em `cargo fmt --all --check`, scripts, `cargo test --all`, `cargo check -p player --examples` e `cargo clippy`.
-- `Native app` run [52632051074](https://github.com/mYagoSec/limusic/actions/runs/52632051074), no mesmo SHA: os três jobs passaram — testes/build nativos Windows, import table, package, NSIS Setup e smoke de instalar/self-check/desinstalar preservando canários upstream.
-- Esses dois runs são **históricos** e não validam os novos commits.
-- A consulta do HEAD imediatamente anterior a esta atualização documental não encontrou Actions para os novos commits; a API retornou zero check runs e zero commit statuses. A branch não recebeu uma nova CI para a unidade atual.
-- O ambiente desta sessão não tem `cargo` nem `rustc`. **Não executei** `cargo fmt`, `cargo test`, `cargo check`, compilação Windows, execução do Setup ou qualquer MP4 local. Os novos testes estão escritos, não aprovados.
-- Sem teste real de GPU ou MPV, não afirmar que OpenGL/software, hwdec, delivered FPS, ausência de stutter ou liberação de memória estão validados.
+**Validação e evidências**
+- Compare GitHub deve ser consultado ao retomar para confirmar a distância atual para `dev`; a branch estava sem divergência em relação ao último commit verde conhecido.
+- Último `Checks` histórico verde [52632051065](https://github.com/mYagoSec/limusic/actions/runs/52632051065), SHA `24548aa7d5ceff74c6a923c279d6119ab9c062b6`: passou `cargo fmt --all --check`, scripts, `cargo test --all`, `cargo check -p player --examples` e `cargo clippy`.
+- Último `Native app` histórico verde [52632051074](https://github.com/mYagoSec/limusic/actions/runs/52632051074), mesmo SHA: os três jobs passaram — testes/build Windows, import table, package, NSIS Setup e smoke de instalação/self-check/desinstalação preservando canários upstream.
+- Esses workflows são anteriores a todas as mudanças desta unidade.
+- A sessão local não tem `cargo`, `rustc` nem `rustfmt`; verificado também que não há executáveis desses nomes em `/usr` ou `/opt`. **Não executei** formatação, testes, compilação, MP4 local ou medição de GPU. Nenhum teste novo está aprovado.
+- A branch atual ainda não tem status/check/run correspondente ao último código consultado. Não atribuir os workflows verdes do SHA antigo ao HEAD atual.
 
 **Próximo ponto exato**
-1. Confirmar o novo HEAD/PR #1 e consultar Actions para a cabeça atual. Se não houver run, manter o status pendente; não atribuir os resultados verdes de `24548...` aos commits posteriores.
-2. Assim que houver CI Windows correspondente, revisar primeiro `cargo fmt --all --check`, `cargo test --all`, `cargo check -p player --examples` e os três jobs de `Native app`. Corrigir qualquer falha antes de avançar.
-3. No Windows físico, executar a matriz V1 com o mesmo MP4 e a mesma duração:
+1. Verificar HEAD/PR e consultar os workflows/check-runs por SHA, sem criar commits vazios ou alegar que um run antigo valida o código novo.
+2. Obter CI Windows/MSVC atual. Validar `cargo fmt --all --check`, `cargo test --all`, `cargo check -p player --examples`, Clippy e os três jobs de `Native app`. Corrigir qualquer falha.
+3. No Windows físico, executar a matriz V1 com o mesmo MP4/duração:
    - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer gl --hwdec auto-safe`
    - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer gl --hwdec off`
    - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer software --hwdec auto-safe`
    - `cargo run -p player --example loop_video -- "C:\\Videos\\sample.mp4" 300 --renderer software --hwdec off`
-   Registrar CPU, RAM, GPU, resolução, delivered FPS e `hwdec-current`. `auto-safe` é política de seleção, não promessa de aceleração; avaliar o decoder que MPV efetivamente informa.
-4. Depois da matriz: validar loop sem salto/quadro preto (V2) e regressão de clipe musical, crossfade, modo teatro, reprodução de áudio e scrobbling. Providers/Animated Artwork continuam bloqueados até esses gates.
-5. PR #1 deve permanecer draft. Não mesclar sem aprovação explícita.
+   Registrar CPU, RAM, GPU, resolução, delivered FPS e `hwdec-current`.
+4. Depois da matriz: V2 (loop sem salto/quadro preto) e regressão manual de vídeo musical, crossfade, modo teatro, áudio e scrobbling. Não iniciar providers/Animated Artwork antes desses gates.
+5. PR #1 permanece Draft, sem merge. Não mesclar sem autorização explícita.
 
 
 ---
