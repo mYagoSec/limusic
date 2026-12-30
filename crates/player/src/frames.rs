@@ -384,6 +384,22 @@ fn take_redraw(ctx: *mut sys::mpv_render_context) -> bool {
 /// A video's size and the source slot it was read on.
 type VideoSize = ((u32, u32), usize);
 
+/// The decoded-frame history belongs to each MPV context, not to the shared output box.
+fn reset_frame_state_for_slot(
+    previous_slot: &mut Option<usize>,
+    slot: usize,
+    drawn: &mut Option<(u32, u32)>,
+    have: &mut bool,
+) -> bool {
+    if *previous_slot == Some(slot) {
+        return false;
+    }
+    *previous_slot = Some(slot);
+    *drawn = None;
+    *have = false;
+    true
+}
+
 /// The contexts and whatever they draw into. Field order is drop order: mpv's contexts go while
 /// the GL context they were made in is still current.
 struct Out {
@@ -543,7 +559,8 @@ impl Out {
     /// screen for [`IDLE_GRACE`].
     fn pump(&mut self, s: &Arc<Shared>) -> Result<(), String> {
         let mut drawn: Option<(u32, u32)> = None;
-        // mpv has drawn a frame since the picture last came on screen.
+        let mut drawn_slot = None;
+        // The active MPV context has drawn a frame since this source slot became active.
         let mut have = false;
         loop {
             let (size, glow) = {
@@ -564,6 +581,9 @@ impl Out {
                 (c.size, c.glow)
             };
             let (slot, ctx) = self.active_context(s)?;
+            if reset_frame_state_for_slot(&mut drawn_slot, slot, &mut drawn, &mut have) {
+                self.last_glow = None;
+            }
             // SAFETY: a live context, on its thread.
             let flags = unsafe { sys::mpv_render_context_update(ctx) };
             let fresh = flags & sys::mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME as u64 != 0;
@@ -1401,6 +1421,22 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_source_slots_resets_the_previous_frames_history() {
+        let (mut slot, mut drawn, mut have) = (Some(0), Some((720, 720)), true);
+        assert!(reset_frame_state_for_slot(&mut slot, 1, &mut drawn, &mut have));
+        assert_eq!(slot, Some(1));
+        assert_eq!(drawn, None);
+        assert!(!have);
+
+        // A wake for the same slot must not discard a frame that was already delivered.
+        drawn = Some((720, 720));
+        have = true;
+        assert!(!reset_frame_state_for_slot(&mut slot, 1, &mut drawn, &mut have));
+        assert_eq!(drawn, Some((720, 720)));
+        assert!(have);
+    }
 
     #[test]
     fn the_target_keeps_the_box_shape_and_its_caps() {
