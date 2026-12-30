@@ -5,6 +5,7 @@
 //! videos, through `FrameSource` slot zero.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use libmpv2::Mpv;
@@ -60,6 +61,7 @@ pub enum LoopError {
 #[derive(Clone)]
 pub struct LoopPlayer {
     mpv: Arc<Mpv>,
+    generation: Arc<AtomicU64>,
 }
 
 impl LoopPlayer {
@@ -125,7 +127,7 @@ impl LoopPlayer {
         }
         super::check_certificates(&mpv)?;
         super::request_mpv_log(&mpv);
-        Ok(Self { mpv: Arc::new(mpv) })
+        Ok(Self { mpv: Arc::new(mpv), generation: Arc::new(AtomicU64::new(0)) })
     }
 
     /// Open and play an existing local file. URLs, missing paths, directories and non-file
@@ -133,6 +135,7 @@ impl LoopPlayer {
     pub fn load_file(&self, path: impl AsRef<Path>) -> Result<(), LoopError> {
         let path = canonical_local_file(path.as_ref())?;
         let path = path.to_str().ok_or(LoopError::NonUnicodePath)?;
+        self.generation.fetch_add(1, Ordering::SeqCst);
         self.mpv.command("loadfile", &[&quoted(path), "replace"])?;
         self.mpv.set_property("pause", "no")?;
         Ok(())
@@ -159,6 +162,7 @@ impl LoopPlayer {
 
     /// Stop and unload the local file.
     pub fn stop(&self) -> Result<(), LoopError> {
+        self.generation.fetch_add(1, Ordering::SeqCst);
         self.mpv.command("stop", &[])?;
         self.mpv.set_property("pause", "yes")?;
         Ok(())
@@ -201,6 +205,10 @@ impl FrameSource for LoopPlayer {
 
     fn active_slot(&self) -> usize {
         0
+    }
+
+    fn source_generation(&self, _slot: usize) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
 
     fn set_visible(&self, visible: bool) {

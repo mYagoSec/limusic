@@ -55,11 +55,19 @@ pub enum FrameRenderMode {
     Software,
 }
 
+/// Identity of the MPV source that produced a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FrameSourceToken {
+    slot: usize,
+    generation: u64,
+}
+
 /// One picture of the video: BGRA, rows top first, every alpha 255.
 pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
     pub bgra: Vec<u8>,
+    source_token: Option<FrameSourceToken>,
 }
 
 type Sink = Box<dyn Fn(VideoFrame) + Send + Sync>;
@@ -72,6 +80,10 @@ type Sink = Box<dyn Fn(VideoFrame) + Send + Sync>;
 pub(crate) trait FrameSource: Send + Sync + 'static {
     fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>>;
     fn active_slot(&self) -> usize;
+    /// Incremented whenever the file in a stable slot changes.
+    fn source_generation(&self, _slot: usize) -> u64 {
+        0
+    }
     fn set_visible(&self, on: bool);
 
     /// Called when a slot is added after the frame renderer was created.
@@ -89,6 +101,12 @@ impl FrameSource for Decks {
 
     fn active_slot(&self) -> usize {
         self.active.load(Ordering::SeqCst)
+    }
+
+    fn source_generation(&self, slot: usize) -> u64 {
+        self.frame_generation
+            .get(slot)
+            .map_or(0, |generation| generation.load(Ordering::Acquire))
     }
 
     fn set_visible(&self, on: bool) {
@@ -238,6 +256,22 @@ impl VideoFrames {
         s.sync_visible();
     }
 
+    /// Whether a queued frame still belongs to the active MPV file/deck.
+    ///
+    /// Frames are handed to the UI asynchronously. A frame can therefore arrive after a deck
+    /// swap or after the same deck has loaded another file; the source token lets the consumer
+    /// discard that stale delivery instead of painting the previous track over the new one.
+    pub fn is_current(&self, frame: &VideoFrame) -> bool {
+        let Some(token) = frame.source_token else { return false };
+        let source = &self.shared.source;
+        let slot = source.active_slot();
+        let generation = source.source_generation(slot);
+        token.slot == slot
+            && token.generation == generation
+            && slot == source.active_slot()
+            && generation == source.source_generation(slot)
+    }
+
     /// A strict renderer setup failure, if the selected mode could not be initialized.
     ///
     /// The normal Auto mode keeps its historical fallback behaviour.
@@ -381,20 +415,20 @@ fn take_redraw(ctx: *mut sys::mpv_render_context) -> bool {
     true
 }
 
-/// A video's size and the source slot it was read on.
-type VideoSize = ((u32, u32), usize);
+/// A video's size and the exact MPV file/deck it was read on.
+type VideoSize = ((u32, u32), FrameSourceToken);
 
 /// The decoded-frame history belongs to each MPV context, not to the shared output box.
-fn reset_frame_state_for_slot(
-    previous_slot: &mut Option<usize>,
-    slot: usize,
+fn reset_frame_state_for_source(
+    previous_source: &mut Option<FrameSourceToken>,
+    source: FrameSourceToken,
     drawn: &mut Option<(u32, u32)>,
     have: &mut bool,
 ) -> bool {
-    if *previous_slot == Some(slot) {
+    if *previous_source == Some(source) {
         return false;
     }
-    *previous_slot = Some(slot);
+    *previous_source = Some(source);
     *drawn = None;
     *have = false;
     true
@@ -412,7 +446,7 @@ struct Out {
     video: Arc<Mutex<Option<VideoSize>>>,
     /// At most one off-thread MPV dimension query may be outstanding for this renderer.
     video_size_pending: Arc<AtomicBool>,
-    asked: Option<(usize, Instant)>,
+    asked: Option<(FrameSourceToken, Instant)>,
     last_glow: Option<Instant>,
 }
 
@@ -559,8 +593,8 @@ impl Out {
     /// screen for [`IDLE_GRACE`].
     fn pump(&mut self, s: &Arc<Shared>) -> Result<(), String> {
         let mut drawn: Option<(u32, u32)> = None;
-        let mut drawn_slot = None;
-        // The active MPV context has drawn a frame since this source slot became active.
+        let mut drawn_source = None;
+        // The active MPV context has drawn a frame since this source file became active.
         let mut have = false;
         loop {
             let (size, glow) = {
@@ -581,7 +615,8 @@ impl Out {
                 (c.size, c.glow)
             };
             let (slot, ctx) = self.active_context(s)?;
-            if reset_frame_state_for_slot(&mut drawn_slot, slot, &mut drawn, &mut have) {
+            let source = FrameSourceToken { slot, generation: s.source.source_generation(slot) };
+            if reset_frame_state_for_source(&mut drawn_source, source, &mut drawn, &mut have) {
                 self.last_glow = None;
             }
             // SAFETY: a live context, on its thread.
@@ -599,7 +634,7 @@ impl Out {
             if !have && take_redraw(ctx) {
                 continue;
             }
-            let target = target(size, self.video_size(s, slot));
+            let target = target(size, self.video_size(s, source));
             let glow = glow && self.last_glow.is_none_or(|t| t.elapsed() >= GLOW_EVERY);
             if glow {
                 self.last_glow = Some(Instant::now());
@@ -612,7 +647,15 @@ impl Out {
             // readback that fails would stall it to its timeout.
             // Drawn even if the readback failed: a redraw then brings the picture.
             have = true;
-            if let Some(frame) = frame {
+            // The deck or file may have changed while MPV rendered. Do not enqueue a frame
+            // produced by a source that is no longer active.
+            if s.source.active_slot() != source.slot
+                || s.source.source_generation(source.slot) != source.generation
+            {
+                continue;
+            }
+            if let Some(mut frame) = frame {
+                frame.source_token = Some(source);
                 (s.on_frame)(frame);
             }
         }
@@ -620,20 +663,26 @@ impl Out {
 
     /// `dwidth` x `dheight` of the source slot's video, re-read now and then off this thread; the
     /// last answer meanwhile, none until the first.
-    fn video_size(&mut self, s: &Arc<Shared>, slot: usize) -> Option<(u32, u32)> {
-        let stale = self.asked.is_none_or(|(d, at)| d != slot || at.elapsed() >= SIZE_EVERY);
+    fn video_size(
+        &mut self,
+        s: &Arc<Shared>,
+        source: FrameSourceToken,
+    ) -> Option<(u32, u32)> {
+        let stale = self
+            .asked
+            .is_none_or(|(last, at)| last != source || at.elapsed() >= SIZE_EVERY);
         if stale && self.claim_video_size_query() {
-            self.asked = Some((slot, Instant::now()));
+            self.asked = Some((source, Instant::now()));
             let video = self.video.clone();
             let pending = self.video_size_pending.clone();
             if let Err(error) = off_thread(s, move |s| {
                 let _reset_pending = ResetPending(pending);
-                let size = s.source.mpv_for_slot(slot).and_then(|mpv| {
+                let size = s.source.mpv_for_slot(source.slot).and_then(|mpv| {
                     let read =
                         |k| mpv.get_property::<i64>(k).ok().filter(|&v| v > 0).map(|v| v as u32);
                     read("dwidth").zip(read("dheight"))
                 });
-                *video.lock().unwrap() = size.map(|v| (v, slot));
+                *video.lock().unwrap() = size.map(|v| (v, source));
             }) {
                 self.video_size_pending.store(false, Ordering::Release);
                 // Keep the attempt timestamp so a resource-exhaustion failure does not retry
@@ -642,7 +691,7 @@ impl Out {
             }
         }
         let known = *self.video.lock().unwrap();
-        known.filter(|(_, s)| *s == slot).map(|(v, _)| v)
+        known.filter(|(_, token)| *token == source).map(|(v, _)| v)
     }
 
     fn render_sw(
@@ -677,7 +726,7 @@ impl Out {
                 (s.on_glow)(bottom_up_rgba_to_bgra(gw, gh, &rgba));
             }
         }
-        Some(VideoFrame { width: w, height: h, bgra })
+        Some(VideoFrame { width: w, height: h, bgra, source_token: None })
     }
 }
 
@@ -689,7 +738,7 @@ fn bottom_up_rgba_to_bgra(w: usize, h: usize, rgba: &[u8]) -> VideoFrame {
             bgra.extend_from_slice(&[p[2], p[1], p[0], 255]);
         }
     }
-    VideoFrame { width: w as u32, height: h as u32, bgra }
+    VideoFrame { width: w as u32, height: h as u32, bgra, source_token: None }
 }
 
 /// The render target for a box of `size` device pixels: the box's shape (mpv letterboxes a video
@@ -917,7 +966,7 @@ impl Gl {
                     let at = bgra.as_mut_ptr().cast();
                     (gl.ReadPixels)(0, 0, lw as i32, lh as i32, GL_BGRA, GL_UNSIGNED_BYTE, at);
                 }
-                on_glow(VideoFrame { width: lw, height: lh, bgra });
+                on_glow(VideoFrame { width: lw, height: lh, bgra, source_token: None });
             }
         }
         let fbo = self.resize(w, h);
@@ -1016,7 +1065,7 @@ impl Gl {
             if !p.is_null() {
                 let bgra = std::slice::from_raw_parts(p as *const u8, n).to_vec();
                 (gl.UnmapBuffer)(GL_PIXEL_PACK_BUFFER);
-                frame = Some(VideoFrame { width: w, height: h, bgra });
+                frame = Some(VideoFrame { width: w, height: h, bgra, source_token: None });
             }
             (gl.BindBuffer)(GL_PIXEL_PACK_BUFFER, 0);
         }
@@ -1423,17 +1472,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn switching_source_slots_resets_the_previous_frames_history() {
-        let (mut slot, mut drawn, mut have) = (Some(0), Some((720, 720)), true);
-        assert!(reset_frame_state_for_slot(&mut slot, 1, &mut drawn, &mut have));
-        assert_eq!(slot, Some(1));
+    fn switching_source_slot_or_file_resets_the_previous_frames_history() {
+        let first = FrameSourceToken { slot: 0, generation: 1 };
+        let second_slot = FrameSourceToken { slot: 1, generation: 1 };
+        let second_file = FrameSourceToken { slot: 1, generation: 2 };
+        let (mut source, mut drawn, mut have) = (Some(first), Some((720, 720)), true);
+        assert!(reset_frame_state_for_source(&mut source, second_slot, &mut drawn, &mut have));
+        assert_eq!(source, Some(second_slot));
         assert_eq!(drawn, None);
         assert!(!have);
 
-        // A wake for the same slot must not discard a frame that was already delivered.
         drawn = Some((720, 720));
         have = true;
-        assert!(!reset_frame_state_for_slot(&mut slot, 1, &mut drawn, &mut have));
+        assert!(
+            reset_frame_state_for_source(&mut source, second_file, &mut drawn, &mut have),
+            "a new file in the same deck also needs a clean first-frame state"
+        );
+        assert_eq!(drawn, None);
+        assert!(!have);
+
+        // A wake for the same source must not discard a frame that was already delivered.
+        drawn = Some((720, 720));
+        have = true;
+        assert!(!reset_frame_state_for_source(&mut source, second_file, &mut drawn, &mut have));
         assert_eq!(drawn, Some((720, 720)));
         assert!(have);
     }
@@ -1466,7 +1527,7 @@ mod tests {
 #[cfg(test)]
 mod renderer_failure_tests {
     use super::{FrameRenderMode, FrameSource, Shared, renderer_failed};
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::thread::ThreadId;
     use std::time::Duration;
@@ -1538,6 +1599,57 @@ mod renderer_failure_tests {
         }
 
         fn set_visible(&self, _visible: bool) {}
+    }
+
+    struct SourceTokenProbe {
+        slot: AtomicUsize,
+        generations: [AtomicU64; 2],
+    }
+
+    impl FrameSource for SourceTokenProbe {
+        fn mpv_for_slot(&self, _slot: usize) -> Option<Arc<libmpv2::Mpv>> {
+            None
+        }
+
+        fn active_slot(&self) -> usize {
+            self.slot.load(Ordering::SeqCst)
+        }
+
+        fn source_generation(&self, slot: usize) -> u64 {
+            self.generations[slot].load(Ordering::Acquire)
+        }
+
+        fn set_visible(&self, _visible: bool) {}
+    }
+
+    #[test]
+    fn queued_frames_are_rejected_after_a_file_or_deck_change() {
+        let source = Arc::new(SourceTokenProbe {
+            slot: AtomicUsize::new(0),
+            generations: [AtomicU64::new(3), AtomicU64::new(7)],
+        });
+        let frames = super::VideoFrames::from_source(
+            source.clone(),
+            None,
+            FrameRenderMode::Auto,
+            |_| {},
+            |_| {},
+        );
+        let mut frame = super::VideoFrame {
+            width: 1,
+            height: 1,
+            bgra: vec![0; 4],
+            source_token: Some(super::FrameSourceToken { slot: 0, generation: 3 }),
+        };
+
+        assert!(frames.is_current(&frame));
+        source.generations[0].fetch_add(1, Ordering::SeqCst);
+        assert!(!frames.is_current(&frame), "a frame queued before FileLoaded is stale");
+
+        frame.source_token = Some(super::FrameSourceToken { slot: 0, generation: 4 });
+        assert!(frames.is_current(&frame));
+        source.slot.store(1, Ordering::SeqCst);
+        assert!(!frames.is_current(&frame), "a frame from the outgoing deck is stale");
     }
 
     #[test]

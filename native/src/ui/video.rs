@@ -219,6 +219,7 @@ pub fn init(
         cinema: false,
         frames: frames.clone(),
     });
+    let current_frames = frames.clone();
     let picture = cx.new(|cx| Picture::new(frames, playback, queue.clone(), cx));
     let (p, g) = (picture.downgrade(), glow.clone());
     cx.spawn(async move |cx| loop {
@@ -228,7 +229,7 @@ pub fn init(
         let alive = cx.update(|cx| {
             let Some(p) = p.upgrade() else { return false };
             let room = p.read(cx).room.upgrade();
-            if let Some(frame) = frame {
+            if let Some(frame) = frame.filter(|frame| current_frames.is_current(frame)) {
                 p.update(cx, |p, cx| p.arrived(frame, cx));
                 if let Some(room) = &room {
                     room.update(cx, |r, cx| r.show_landed(cx));

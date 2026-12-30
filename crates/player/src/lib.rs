@@ -295,6 +295,9 @@ struct Decks {
     videos: Mutex<video::Videos>,
     /// Someone can see the picture, so the deck being heard decodes it.
     video_visible: AtomicBool,
+    /// Bumped whenever mpv reports a new file on a deck. The frame renderer uses it to reject
+    /// callbacks that arrive after the same deck has moved to another track.
+    frame_generation: [AtomicU64; 2],
     /// Set by the video renderer: deck b needs a render context of its own before it can show a
     /// picture, and only the GL thread can make one.
     on_new_deck: OnceLock<Box<dyn Fn() + Send + Sync>>,
@@ -598,6 +601,7 @@ impl Player {
             tx,
             videos: Mutex::new(video::Videos::default()),
             video_visible: AtomicBool::new(false),
+            frame_generation: [AtomicU64::new(0), AtomicU64::new(0)],
             on_new_deck: OnceLock::new(),
             wid: AtomicI64::new(0),
             audio_device: Mutex::new(None),
@@ -1801,7 +1805,10 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                     // A cancelled preload gets here too (mpv delivers the event before the
                     // `stop`), which is what the generation check is for.
                     Event::FileLoaded => {
-                        // A new file, so the old one's end is not this one's: a skip from a
+                        if let Some(generation) = decks.frame_generation.get(deck) {
+                            generation.fetch_add(1, Ordering::SeqCst);
+                        }
+                        // A new file, so the old one's end is not this one's: a
                         // track's last seconds under repeat-one is not a wrap. Looping is a seek
                         // inside mpv and never loads the file again.
                         last_pos = f64::NAN;

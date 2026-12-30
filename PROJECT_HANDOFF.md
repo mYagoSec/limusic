@@ -936,3 +936,32 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 **Próximo passo**
 - Executar manualmente **Actions → Native app**, selecionando o branch `work/continuity-handoff`. O run deve incluir as verificações de engine, construir o app, gerar `limusic-native-setup.exe` e executar o smoke de instalação/desinstalação. Depois do run, verificar todos os jobs e baixar somente o artefato `limusic-native-windows-setup`.
 - Se o run passar, entregar o Setup para teste real no Windows e continuar com a matriz física V1. Se falhar, corrigir o primeiro erro real e repetir.
+---
+
+### 2026-12-29 — descarte de quadros atrasados entre faixas/decks
+
+**Problema identificado por inspeção**
+- `native/src/ui/video.rs` recebe quadros do renderer numa thread e os aplica à entidade `Picture` por uma tarefa assíncrona. A troca de faixa chama `Picture::leave()`, mas o quadro não carregava identidade da origem. Um callback já enfileirado do arquivo/deck anterior podia, portanto, chegar depois da troca e substituir a imagem nova por um quadro antigo.
+- O renderer também mantinha o estado de “já tenho um primeiro quadro” por slot, não por arquivo. Um novo arquivo carregado no mesmo deck podia herdar esse histórico.
+
+**Correção implementada**
+- `crates/player/src/lib.rs`: contador atômico de geração por deck, incrementado em cada `Event::FileLoaded`.
+- `crates/player/src/frames.rs`: cada quadro entregue ao consumidor recebe um token privado (slot + geração); a história do primeiro quadro e a consulta assíncrona do tamanho da fonte passam a ser vinculadas ao arquivo exato. O renderer descarta o resultado se o slot ou a geração mudar enquanto o MPV o desenha; a UI volta a validar o token antes de aplicar o quadro.
+- `crates/player/src/loops.rs`: o player decorativo local também avança sua geração ao abrir ou parar um arquivo.
+- `native/src/ui/video.rs`: antes de aplicar um callback que estava aguardando na fila assíncrona, a UI verifica se o token ainda corresponde ao deck/arquivo ativo; quadros atrasados são descartados.
+
+**Escopo preservado**
+- Nenhuma alteração ao motor de áudio, volume, fila, seek, scrobbling, busca, provedores, arte animada ou layout.
+- Nenhuma dependência foi adicionada.
+- A filtragem só afeta o callback principal da imagem; os callbacks de glow permanecem com a política anterior.
+
+**Validação**
+- Revisão estática do fluxo `Event::FileLoaded` → geração por deck → renderer → fila da UI.
+- Testes unitários adicionados para mudança de slot/arquivo e rejeição de quadros enfileirados após `FileLoaded`/troca de deck.
+- **Não executados:** `cargo fmt`, `cargo test`, `cargo check`, Clippy, build Windows, Setup NSIS ou teste manual de vídeo. O ambiente desta sessão não possui toolchain Rust instalada; Actions ainda não iniciou uma execução para o HEAD. Não marcar a correção como aprovada até CI Windows/MSVC.
+- V1/V2 e a regressão manual do vídeo musical/crossfade/teatro continuam pendentes.
+
+**Próximo ponto**
+1. Validar formatação, testes da engine/player e compilação/Setup no runner Windows.
+2. Confirmar que um quadro atrasado após skip/crossfade é descartado e que o novo vídeo começa com seu primeiro quadro, sem mostrar um quadro preto persistente.
+3. Depois, executar a matriz V1/V2 em Windows físico. Não iniciar providers/Animated Artwork até esses gates.
