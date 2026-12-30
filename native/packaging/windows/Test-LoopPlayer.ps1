@@ -9,9 +9,43 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+function Replace-ReportValue {
+    param(
+        [string]$Text,
+        [string]$Sensitive,
+        [string]$Replacement
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Sensitive)) {
+        return $Text
+    }
+
+    $startIndex = 0
+    while ($startIndex -lt $Text.Length) {
+        $index = $Text.IndexOf($Sensitive, $startIndex, [System.StringComparison]::OrdinalIgnoreCase)
+        if ($index -lt 0) {
+            break
+        }
+        $Text = $Text.Substring(0, $index) + $Replacement + $Text.Substring($index + $Sensitive.Length)
+        $startIndex = $index + $Replacement.Length
+    }
+    return $Text
+}
+
+function Protect-ReportText {
+    param([string]$Text)
+
+    $Text = Replace-ReportValue -Text $Text -Sensitive $script:VideoPath -Replacement $script:VideoFileName
+    $forwardSlashVideoPath = $script:VideoPath.Replace('\', '/')
+    $Text = Replace-ReportValue -Text $Text -Sensitive $forwardSlashVideoPath -Replacement $script:VideoFileName
+    $Text = Replace-ReportValue -Text $Text -Sensitive $script:ReportPath -Replacement $script:ReportFileName
+    $Text = Replace-ReportValue -Text $Text -Sensitive $env:USERPROFILE -Replacement '[user profile]'
+    return $Text
+}
+
 function Write-ReportLine {
     param([string]$Text)
-    Add-Content -LiteralPath $script:ReportPath -Value $Text -Encoding UTF8
+    Add-Content -LiteralPath $script:ReportPath -Value (Protect-ReportText -Text $Text) -Encoding UTF8
 }
 
 $scriptDirectory = Split-Path -Parent $PSCommandPath
@@ -45,6 +79,8 @@ if (-not (Test-Path -LiteralPath $VideoPath -PathType Leaf)) {
     throw "Video file not found: $VideoPath"
 }
 $VideoPath = (Resolve-Path -LiteralPath $VideoPath).Path
+$script:VideoPath = $VideoPath
+$script:VideoFileName = Split-Path -Leaf $VideoPath
 
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 if ([string]::IsNullOrWhiteSpace($desktop) -or -not (Test-Path -LiteralPath $desktop)) {
@@ -52,6 +88,7 @@ if ([string]::IsNullOrWhiteSpace($desktop) -or -not (Test-Path -LiteralPath $des
 }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $script:ReportPath = Join-Path $desktop "Limusic-LoopPlayer-$stamp.txt"
+$script:ReportFileName = Split-Path -Leaf $script:ReportPath
 
 $gpuNames = @()
 try {
@@ -122,11 +159,14 @@ foreach ($index in 0..($tests.Count - 1)) {
     $modeTimer = [System.Diagnostics.Stopwatch]::StartNew()
     $exitCode = -1
     $failure = $null
+    $processStarted = $false
+    $modeTimeoutSeconds = $SecondsPerMode + 90
 
     try {
         if (-not $process.Start()) {
             throw 'Windows did not start the LoopPlayer diagnostic.'
         }
+        $processStarted = $true
 
         $stdoutTask = $process.StandardOutput.ReadLineAsync()
         $stderrTask = $process.StandardError.ReadLineAsync()
@@ -134,6 +174,10 @@ foreach ($index in 0..($tests.Count - 1)) {
         $stderrDone = $false
 
         while (-not ($process.HasExited -and $stdoutDone -and $stderrDone)) {
+            if ($modeTimer.Elapsed.TotalSeconds -gt $modeTimeoutSeconds) {
+                throw "The diagnostic exceeded its safety timeout of $modeTimeoutSeconds seconds."
+            }
+
             if (-not $stdoutDone -and $stdoutTask.IsCompleted) {
                 $line = $stdoutTask.GetAwaiter().GetResult()
                 if ($null -eq $line) {
@@ -174,6 +218,16 @@ foreach ($index in 0..($tests.Count - 1)) {
         Write-Host "  Failed to start: $failure" -ForegroundColor Red
     } finally {
         if ($null -ne $process) {
+            if ($processStarted) {
+                try {
+                    if (-not $process.HasExited) {
+                        $process.Kill()
+                        [void]$process.WaitForExit(5000)
+                    }
+                } catch {
+                    Write-Warning "Could not confirm that the LoopPlayer diagnostic stopped: $($_.Exception.Message)"
+                }
+            }
             $process.Dispose()
         }
         $modeTimer.Stop()
@@ -205,10 +259,10 @@ $summary = @(
     'RESULTS'
     ($results | Format-Table -AutoSize | Out-String).TrimEnd()
     "Total elapsed: $([Math]::Round($overall.Elapsed.TotalMinutes, 2)) minutes"
-    "Report: $script:ReportPath"
+    "Report file: $script:ReportFileName"
 )
 $summary | ForEach-Object { Write-Host $_ }
-$summary | Add-Content -LiteralPath $script:ReportPath -Encoding UTF8
+$summary | ForEach-Object { Write-ReportLine -Text $_ }
 
 try { [System.Media.SystemSounds]::Asterisk.Play() } catch {}
 try {

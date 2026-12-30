@@ -24,11 +24,13 @@ InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "nsDialogs.nsh"
 !include "FileFunc.nsh"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
+Page custom InstallRunningPage InstallRunningPageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -36,6 +38,72 @@ InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 !insertmacro MUI_LANGUAGE "English"
 
 Var Update
+Var RunningDialog
+Var RunningStatus
+Var KillRunningButton
+
+Function IsMainAppBusy
+  StrCpy $R7 0
+  IfFileExists "$INSTDIR\${EXE}" 0 done
+  ClearErrors
+  FileOpen $R8 "$INSTDIR\${EXE}" a
+  IfErrors busy
+  FileClose $R8
+  Goto done
+  busy:
+    StrCpy $R7 1
+  done:
+  Push $R7
+FunctionEnd
+
+Function InstallRunningPage
+  Call IsMainAppBusy
+  Pop $R0
+  StrCmp $R0 1 showPage
+  Abort
+
+  showPage:
+    nsDialogs::Create 1018
+    Pop $RunningDialog
+    StrCmp $RunningDialog error pageError
+
+    ${NSD_CreateLabel} 0 0 100% 28u "Limusic is currently running. It must be closed before the installer can replace its files."
+    Pop $RunningStatus
+    ${NSD_CreateButton} 0 40u 100% 14u "Kill Limusic and continue"
+    Pop $KillRunningButton
+    ${NSD_OnClick} $KillRunningButton KillRunningProcess
+    nsDialogs::Show
+    Goto pageDone
+
+  pageError:
+    Abort
+  pageDone:
+FunctionEnd
+
+Function KillRunningProcess
+  Pop $R0
+  nsExec::ExecToLog '"$SYSDIR\TaskKill.exe" /IM "${EXE}" /T /F'
+  Pop $R1
+  Sleep 500
+  Call IsMainAppBusy
+  Pop $R2
+  StrCmp $R2 0 appStopped
+  ${NSD_SetText} $RunningStatus "Limusic is still running. Try Kill again or cancel setup."
+  Goto killDone
+
+  appStopped:
+    ${NSD_SetText} $RunningStatus "Limusic was closed. Click Next to continue."
+  killDone:
+FunctionEnd
+
+Function InstallRunningPageLeave
+  Call IsMainAppBusy
+  Pop $R0
+  StrCmp $R0 0 pageLeaveDone
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Limusic is still running. Use the Kill Limusic and continue button before proceeding."
+  Abort
+  pageLeaveDone:
+FunctionEnd
 
 !macro WAIT_FOR_APP un
 Function ${un}WaitForApp
@@ -49,8 +117,23 @@ Function ${un}WaitForApp
     Goto free
   busy:
     IfSilent wait
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close ${NAME}, then press Retry." IDRETRY loop
-    Quit
+    !if "${un}" == ""
+      StrCmp $R0 0 askKill
+      MessageBox MB_OK|MB_ICONSTOP "Limusic is still running and could not be closed. Close it manually, then restart setup."
+      Quit
+      askKill:
+        StrCpy $R0 1
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION "Limusic is still running. Kill its process and continue installing?" IDYES killProcess
+        Quit
+      killProcess:
+        nsExec::ExecToLog '"$SYSDIR\TaskKill.exe" /IM "${EXE}" /T /F'
+        Pop $R2
+        Sleep 500
+        Goto loop
+    !else
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close ${NAME}, then press Retry." IDRETRY loop
+      Quit
+    !endif
   wait:
     IntOp $R0 $R0 + 1
     IntCmp $R0 60 0 +3 0

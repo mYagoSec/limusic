@@ -119,6 +119,13 @@ foreach ($file in @(
 )) {
     Assert-PathExists -Path (Join-Path $installDir $file) -Label "Installed file $file"
 }
+
+$loopTestScript = Join-Path $installDir 'Test-LoopPlayer.ps1'
+$tokens = $null
+$parseErrors = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile($loopTestScript, [ref]$tokens, [ref]$parseErrors)
+Assert-True ($parseErrors.Count -eq 0) ("Test-LoopPlayer.ps1 has PowerShell parse errors: " + (($parseErrors | ForEach-Object { $_.Message }) -join '; '))
+
 Assert-PathExists -Path $forkShortcut -Label 'Fork Start Menu shortcut'
 Assert-RegistryValue -SubKey $forkUninstall -Name 'DisplayName' -Expected 'Limusic (mYagoSec)' -Label 'Fork uninstall registration'
 Assert-RegistryValue -SubKey $forkUninstall -Name 'InstallLocation' -Expected $installDir -Label 'Fork install location'

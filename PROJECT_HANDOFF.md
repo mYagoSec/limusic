@@ -2,7 +2,7 @@
 
 > Documento vivo de continuidade. Atualizar neste mesmo arquivo em cada marco relevante do desenvolvimento. A verdade operacional é o código e o histórico Git verificados no momento da sessão; este documento preserva contexto, decisões, evidências, pendências e método de retomada.
 
-**Última atualização:** 2026-12-29  
+**Última atualização:** 2026-12-30  
 **Repositório:** https://github.com/mYagoSec/limusic  
 **Branch de trabalho inicial:** `work/continuity-handoff`  
 **Branch de integração pretendida:** `dev`  
@@ -1167,7 +1167,15 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - A ferramenta existe para testar o novo LoopPlayer; não adiciona botão ou mudança à interface do produto.
 
 **Validação**
-- Esta alteração está preparada para CI Windows/MSVC, ainda sem resultados no momento deste commit.
+- O workflow Windows/MSVC deve compilar e executar o diagnostic Release, repetir o MP4 sintético, validar o parser do script instalado e concluir o smoke de instalação/desinstalação do Setup.
 - Não declarar V1 aprovado com base no CI; a matriz física depende do Windows/GPU do usuário.
 - V2 tem agora um smoke automatizado mais forte sobre o fixture conhecido; ainda falta inspeção física e sessão prolongada.
 - Não iniciar provedores/Animated Artwork antes de V1/V2 e regressões exigidas pelo handoff.
+
+
+**Ajustes de segurança do utilitário**
+- O relatório agora remove o caminho absoluto do vídeo (comparação sem distinção entre maiúsculas/minúsculas e com separadores Windows/MPV), o caminho do próprio relatório e o prefixo do perfil Windows; permanece apenas o nome do arquivo de vídeo e o nome do relatório. O console e a notificação local continuam mostrando a localização do arquivo para o testador.
+- Cada combinação tem timeout próprio (duração solicitada + 90 s). Se o processo travar, o script tenta encerrá-lo e aguarda a saída antes de seguir para a próxima combinação.
+- O smoke do instalador agora também analisa o script instalado com o parser do PowerShell, além de iniciar o executável diagnóstico com `--help`.
+- No Setup interativo, uma página condicional detecta o processo principal ainda em execução e apresenta o botão explícito **Kill Limusic and continue**. O clique encerra o processo e sua árvore com TaskKill; a página só permite avançar quando o executável deixa de estar bloqueado. No modo silencioso, o instalador não mata o processo automaticamente: mantém a espera limitada existente.
+- Essas verificações automatizadas não substituem a execução no Windows físico. V1/V2, a sessão de 60 minutos, as 100 trocas e as regressões do vídeo musical permanecem pendentes.
