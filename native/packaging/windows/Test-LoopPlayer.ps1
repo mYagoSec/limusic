@@ -64,9 +64,9 @@ try {
 @(
     'Limusic LoopPlayer hardware diagnostic'
     "Started: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')"
-    "Computer: $env:COMPUTERNAME"
+
     "Windows: $([Environment]::OSVersion.VersionString)"
-    "Video: $VideoPath"
+    "Video: $(Split-Path -Leaf $VideoPath)"
     "Video size: $((Get-Item -LiteralPath $VideoPath).Length) bytes"
     "Seconds per mode: $SecondsPerMode"
     "Graphics: $($gpuNames -join '; ')"
