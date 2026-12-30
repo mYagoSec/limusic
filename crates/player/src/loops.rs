@@ -295,7 +295,7 @@ impl FrameSource for LoopPlayer {
         // As with music videos, mpv may need a zero-distance seek to redraw when a paused picture
         // becomes visible again.
         if visible && self.is_paused() {
-            if let Err(error) = self.mpv.command("seek", &["0", "relative+exact"]) {
+            if let Err(error) = self.inner.mpv.command("seek", &["0", "relative+exact"]) {
                 tracing::debug!(%error, "loop video: paused frame refresh was refused");
             }
         }
@@ -413,6 +413,7 @@ mod tests {
         assert!(player.inner.mpv.get_property::<bool>("mute").expect("mute property is readable"));
         assert!(
             !player
+                .inner
                 .mpv
                 .get_property::<bool>("access-references")
                 .expect("access-references property is readable"),
