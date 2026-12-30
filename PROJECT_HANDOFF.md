@@ -1020,3 +1020,32 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 
 **Validação**
 - Ainda pendente: workflow Windows/MSVC para format, testes, build e Setup. Nenhum resultado do CI anterior no SHA `558e1cb` ou no SHA `20b669c` valida este commit novo.
+---
+
+### 2026-12-30 — validação Windows completa do epoch de frames
+
+**Commit de código validado:** `0cabbd2345f0b1aec336b51046c0e33dd9a8819b`.
+
+**GitHub Actions**
+- `Checks` — run `52664619896`: concluído com sucesso.
+- `Native app` — run `52664619840`: concluído com sucesso, incluindo os três jobs `windows`, `windows-setup` e `windows-installer-smoke`.
+- Engine: `cargo fmt --all --check`, scripts Node, `cargo test --all`, `cargo check -p player --examples` e Clippy concluíram com sucesso. O Clippy ainda emite avisos do backlog existente; a etapa é informativa (`continue-on-error`).
+- Nativo: `cargo fmt --check` passou; `cargo test --release` passou com **364 testes**; `cargo test --release -p karaoke` passou com **86 testes**.
+- Builds `cargo build --release -p limusic-login` e `cargo build --release` (limusic-native) passaram. `Import table check` passou.
+- NSIS `Install NSIS and build Setup.exe` passou e publicou o artifact. O smoke test executou instalação silenciosa, self-check e desinstalação silenciosa; resultado: `PASS`, preservando as upstream canaries e os dados do usuário.
+
+**Instalador produzido**
+- Artifact GitHub Actions: `limusic-native-windows-setup`, ID `18207636593`, associado ao run `52664619840`, SHA de código `0cabbd2345f0b1aec336b51046c0e33dd9a8819b`.
+- O ZIP do artifact (75.689.773 bytes) contém somente `limusic-native-setup.exe`; não é uma distribuição portátil. Expira em `2027-01-13T03:23:26Z`.
+- Installer extraído: `limusic-native-setup.exe`, tamanho **75.681.377 bytes**, SHA-256 `451d7084231a87882bf85f3b977761ba749da5fb5bd83aecac00b2c384b589d0`.
+- Comandos executados no container para inspecionar/obter o `.exe` do artifact: `unzip -oq /mnt/data/limusic-native-windows-setup.zip -d /mnt/data/limusic-setup-extract`; `install -m 0644 /mnt/data/limusic-setup-extract/limusic-native-setup.exe /mnt/data/limusic-native-setup.exe`; `file /mnt/data/limusic-native-setup.exe`; `sha256sum /mnt/data/limusic-native-setup.exe`.
+- O arquivo `.exe` foi extraído apenas para entrega; nenhum ZIP portátil foi criado como produto.
+
+**Limites que continuam abertos**
+- CI confirma build, testes automatizados e smoke de instalação/desinstalação; não comprova reprodução de vídeo num PC físico.
+- Ainda pendentes: matriz LoopPlayer V1/V2 em Windows físico, reprodução prolongada, mudança de faixa/seek, crossfade e modo teatro usando vídeos de teste reais. Não há MP4 de teste no repositório/sessão.
+- Não iniciar providers/Animated Artwork até esses gates passarem.
+
+**Estado do PR**
+- PR #1 continua `open`, `draft=true`, `merged=false`, base `dev`. Não mesclar sem aprovação explícita.
+- Esta atualização do handoff é documental e registra a validação já concluída no commit de código acima; o resultado do CI não deve ser atribuído a um commit de código posterior diferente.
