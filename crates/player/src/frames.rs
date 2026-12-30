@@ -1421,3 +1421,37 @@ mod renderer_failure_tests {
         assert_eq!(ctl.renderer_error.as_deref(), Some("simulated renderer failure"));
     }
 }
+    
+    #[test]
+    fn missing_active_slot_context_fails_even_in_auto_mode() {
+        let (changed, _visibility) = mpsc::channel();
+        let source: Arc<dyn FrameSource> = Arc::new(VisibilityProbe { changed });
+        let mut ctl = super::Ctl::default();
+        ctl.size = Some((640, 360));
+        ctl.dirty = true;
+        let shared = Arc::new(Shared {
+            source,
+            render_mode: FrameRenderMode::Auto,
+            display: None,
+            on_frame: Box::new(|_| {}),
+            on_glow: Box::new(|_| {}),
+            ctl: Mutex::new(ctl),
+            cv: Condvar::new(),
+            vis: Mutex::new(()),
+        });
+        let mut out = super::Out {
+            ctx: [None, None],
+            refused: [false; 2],
+            gl: None,
+            video: Arc::default(),
+            asked: None,
+            last_glow: None,
+        };
+
+        let error = out.pump(&shared).expect_err("missing active context must fail");
+        assert!(
+            error.contains("active source slot 0"),
+            "unexpected renderer error: {error}"
+        );
+    }
+
