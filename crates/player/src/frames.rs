@@ -1420,8 +1420,7 @@ mod renderer_failure_tests {
         assert!(!ctl.running);
         assert_eq!(ctl.renderer_error.as_deref(), Some("simulated renderer failure"));
     }
-}
-    
+
     #[test]
     fn missing_active_slot_context_fails_even_in_auto_mode() {
         let (changed, _visibility) = mpsc::channel();
@@ -1455,3 +1454,5 @@ mod renderer_failure_tests {
         );
     }
 
+
+}
