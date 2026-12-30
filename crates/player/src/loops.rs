@@ -365,10 +365,7 @@ impl FrameSource for LoopPlayer {
 }
 
 /// Enable an MPV event with the sys API, which is present in the project's locked libmpv2 4.1.
-fn request_mpv_event(
-    mpv: &Mpv,
-    event: libmpv2_sys::mpv_event_id,
-) -> Result<(), LoopError> {
+fn request_mpv_event(mpv: &Mpv, event: libmpv2_sys::mpv_event_id) -> Result<(), LoopError> {
     let result = unsafe { libmpv2_sys::mpv_request_event(mpv.ctx.as_ptr(), event, 1) };
     if result < 0 {
         return Err(LoopError::MpvEventRegistration(result));
