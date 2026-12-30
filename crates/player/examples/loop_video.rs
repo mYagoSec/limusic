@@ -126,7 +126,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         let fps = frames_seen.swap(0, Ordering::Relaxed);
         let size = *frame_size.lock().unwrap();
-        println!("frames in last second: {fps}; last frame: {size:?}");
+        let active_decoder = player.current_hwdec().unwrap_or_else(|| "unavailable".into());
+        println!(
+            "frames in last second: {fps}; last frame: {size:?}; hwdec-current: {active_decoder}"
+        );
     }
 
     frames.show(None);

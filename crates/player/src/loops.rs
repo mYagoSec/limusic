@@ -145,6 +145,14 @@ impl LoopPlayer {
         self.mpv.get_property::<bool>("pause").unwrap_or(true)
     }
 
+    /// The hardware decoder MPV is actually using for the current file.
+    ///
+    /// Returns None until a video decoder is active or when the bundled MPV does not expose
+    /// this optional property. The value "no" means software decoding.
+    pub fn current_hwdec(&self) -> Option<String> {
+        self.mpv.get_property::<String>("hwdec-current").ok()
+    }
+
     /// Stop and unload the local file.
     pub fn stop(&self) -> Result<(), LoopError> {
         self.mpv.command("stop", &[])?;
