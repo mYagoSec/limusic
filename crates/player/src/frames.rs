@@ -84,6 +84,10 @@ pub(crate) trait FrameSource: Send + Sync + 'static {
     fn source_generation(&self, _slot: usize) -> u64 {
         0
     }
+    /// Whether the active file on a slot has completed loading and may produce visible frames.
+    fn source_ready(&self, _slot: usize) -> bool {
+        true
+    }
     fn set_visible(&self, on: bool);
 
     /// Called when a slot is added after the frame renderer was created.
@@ -105,6 +109,10 @@ impl FrameSource for Decks {
 
     fn source_generation(&self, slot: usize) -> u64 {
         self.frame_generation.get(slot).map_or(0, |generation| generation.load(Ordering::Acquire))
+    }
+
+    fn source_ready(&self, slot: usize) -> bool {
+        self.frame_ready.get(slot).is_some_and(|ready| ready.load(Ordering::Acquire))
     }
 
     fn set_visible(&self, on: bool) {
@@ -263,9 +271,11 @@ impl VideoFrames {
         let source = &self.shared.source;
         let slot = source.active_slot();
         let generation = source.source_generation(slot);
-        token.slot == slot
+        source.source_ready(slot)
+            && token.slot == slot
             && token.generation == generation
             && slot == source.active_slot()
+            && source.source_ready(slot)
             && generation == source.source_generation(slot)
     }
 
@@ -608,6 +618,12 @@ impl Out {
                 (c.size, c.glow)
             };
             let (slot, ctx) = self.active_context(s)?;
+            // A replacement command invalidates the old file immediately, before MPV emits
+            // FileLoaded. Do not let a frame from the outgoing file acquire the new generation
+            // during that gap.
+            if !s.source.source_ready(slot) {
+                continue;
+            }
             let source = FrameSourceToken { slot, generation: s.source.source_generation(slot) };
             if reset_frame_state_for_source(&mut drawn_source, source, &mut drawn, &mut have) {
                 self.last_glow = None;
@@ -643,6 +659,7 @@ impl Out {
             // The deck or file may have changed while MPV rendered. Do not enqueue a frame
             // produced by a source that is no longer active.
             if s.source.active_slot() != source.slot
+                || !s.source.source_ready(source.slot)
                 || s.source.source_generation(source.slot) != source.generation
             {
                 continue;
@@ -1592,6 +1609,7 @@ mod renderer_failure_tests {
     struct SourceTokenProbe {
         slot: AtomicUsize,
         generations: [AtomicU64; 2],
+        ready: AtomicBool,
     }
 
     impl FrameSource for SourceTokenProbe {
@@ -1607,6 +1625,10 @@ mod renderer_failure_tests {
             self.generations[slot].load(Ordering::Acquire)
         }
 
+        fn source_ready(&self, _slot: usize) -> bool {
+            self.ready.load(Ordering::Acquire)
+        }
+
         fn set_visible(&self, _visible: bool) {}
     }
 
@@ -1615,6 +1637,7 @@ mod renderer_failure_tests {
         let source = Arc::new(SourceTokenProbe {
             slot: AtomicUsize::new(0),
             generations: [AtomicU64::new(3), AtomicU64::new(7)],
+            ready: AtomicBool::new(true),
         });
         let frames = super::VideoFrames::from_source(
             source.clone(),
@@ -1630,6 +1653,10 @@ mod renderer_failure_tests {
             source_token: Some(super::FrameSourceToken { slot: 0, generation: 3 }),
         };
 
+        assert!(frames.is_current(&frame));
+        source.ready.store(false, Ordering::Release);
+        assert!(!frames.is_current(&frame), "a replacement is not visible until FileLoaded");
+        source.ready.store(true, Ordering::Release);
         assert!(frames.is_current(&frame));
         source.generations[0].fetch_add(1, Ordering::SeqCst);
         assert!(!frames.is_current(&frame), "a frame queued before FileLoaded is stale");

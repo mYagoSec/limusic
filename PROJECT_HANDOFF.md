@@ -995,3 +995,17 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - A execução real de `cargo fmt --all --check` encontrou apenas diferenças de formatação em `loop_video.rs`, `frames.rs` e `lib.rs`; não foi uma falha de compilação nem um erro de teste.
 - Ajustei os trechos listados pelo log do rustfmt 1.101.0/MSVC. Nenhuma lógica adicional foi alterada neste commit.
 - A próxima execução de CI precisa confirmar `cargo fmt --all --check` e avançar para testes/compilação.
+---
+
+### 2026-12-30 — não aceitar quadros enquanto o novo arquivo ainda carrega
+
+**Brecha adicional fechada após revisão do fluxo de corrida**
+- A invalidação antecipada da geração, sozinha, ainda permitia que o renderer observasse a nova geração enquanto o MPV continuava apresentando o último quadro do arquivo anterior, antes do evento `FileLoaded`.
+- `Decks` agora mantém `frame_ready` por slot. Toda substituição, pré-carga, transição manual, EOF gapless ou falha invalida a prontidão e a geração antes de avançar a interface ou enviar `loadfile`.
+- Apenas `Event::FileLoaded` marca novamente o deck como pronto. O renderer não gera tokens nem entrega quadros durante esse intervalo; a UI também revalida a prontidão ao consumir callbacks que já estavam na fila.
+- `FrameSource` oferece uma prontidão padrão para fontes independentes, preservando o comportamento do LoopPlayer; os dois decks principais usam a prontidão explícita do MPV.
+- Teste unitário ampliado para demonstrar que uma geração ainda igual não autoriza quadros enquanto a fonte está marcada como não pronta.
+
+**Validação**
+- Revisão estática dos caminhos de carga, EOF gapless, crossfade e fila de callbacks.
+- Não declarar o patch aprovado até o próximo workflow Windows/MSVC executar os testes, a compilação e o smoke test do Setup.

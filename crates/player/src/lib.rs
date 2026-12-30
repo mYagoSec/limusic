@@ -298,6 +298,9 @@ struct Decks {
     /// Bumped whenever mpv reports a new file on a deck. The frame renderer uses it to reject
     /// callbacks that arrive after the same deck has moved to another track.
     frame_generation: [AtomicU64; 2],
+    /// False between a replacement/load command and MPV's FileLoaded event. Prevents the old
+    /// file's last frames from being stamped with the new generation during that interval.
+    frame_ready: [AtomicBool; 2],
     /// Set by the video renderer: deck b needs a render context of its own before it can show a
     /// picture, and only the GL thread can make one.
     on_new_deck: OnceLock<Box<dyn Fn() + Send + Sync>>,
@@ -350,6 +353,9 @@ impl Decks {
 /// once MPV later reports FileLoaded. That closes the window where the UI has moved on but an old
 /// frame callback is still waiting in the app's async queue.
 fn bump_frame_generation(decks: &Decks, deck: usize) {
+    if let Some(ready) = decks.frame_ready.get(deck) {
+        ready.store(false, Ordering::Release);
+    }
     if let Some(generation) = decks.frame_generation.get(deck) {
         generation.fetch_add(1, Ordering::SeqCst);
     }
@@ -611,6 +617,7 @@ impl Player {
             videos: Mutex::new(video::Videos::default()),
             video_visible: AtomicBool::new(false),
             frame_generation: [AtomicU64::new(0), AtomicU64::new(0)],
+            frame_ready: [AtomicBool::new(false), AtomicBool::new(false)],
             on_new_deck: OnceLock::new(),
             wid: AtomicI64::new(0),
             audio_device: Mutex::new(None),
@@ -1822,6 +1829,9 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                     // `stop`), which is what the generation check is for.
                     Event::FileLoaded => {
                         bump_frame_generation(&decks, deck);
+                        if let Some(ready) = decks.frame_ready.get(deck) {
+                            ready.store(true, Ordering::Release);
+                        }
                         // A new file, so the old one's end is not this one's: a
                         // track's last seconds under repeat-one is not a wrap. Looping is a seek
                         // inside mpv and never loads the file again.
