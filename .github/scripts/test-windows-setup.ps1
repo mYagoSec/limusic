@@ -113,7 +113,7 @@ Assert-True ($installProcess.ExitCode -eq 0) "Setup failed with exit code $($ins
 Assert-PathExists -Path $installDir -Label 'Fork install directory'
 $nativeExe = Join-Path $installDir 'limusic-native.exe'
 foreach ($file in @(
-    'limusic-native.exe', 'limusic-login.exe', 'libmpv-2.dll',
+    'limusic-native.exe', 'limusic-login.exe', 'limusic-loop-test.exe', 'Test-LoopPlayer.ps1', 'libmpv-2.dll',
     'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll',
     'msvcp140_1.dll', 'uninstall.exe'
 )) {
@@ -130,6 +130,12 @@ $selfCheck = (& $nativeExe --self-check 2>&1 | Out-String)
 $selfCheckExit = $LASTEXITCODE
 Assert-True ($selfCheckExit -eq 0) "limusic-native --self-check failed with exit code $selfCheckExit"
 Assert-True ($selfCheck -match 'limusic-native') "Unexpected self-check output: $selfCheck"
+
+$loopTestExe = Join-Path $installDir 'limusic-loop-test.exe'
+$loopHelp = (& $loopTestExe --help 2>&1 | Out-String)
+$loopHelpExit = $LASTEXITCODE
+Assert-True ($loopHelpExit -eq 0) "limusic-loop-test --help failed with exit code $loopHelpExit"
+Assert-True ($loopHelp -match '--renderer') "LoopPlayer diagnostic help is missing renderer options: $loopHelp"
 
 # Create user data and simulate the app's own startup/notification registrations before uninstall.
 New-Item -ItemType Directory -Force -Path $forkProfile | Out-Null

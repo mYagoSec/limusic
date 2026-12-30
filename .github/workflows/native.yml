@@ -91,13 +91,17 @@ jobs:
       - name: cargo check -p player --examples
         run: cargo check -p player --examples
 
+      # Package this diagnostic so V1 can be measured on physical Windows hardware.
+      - name: Build LoopPlayer diagnostic
+        run: cargo build --release -p player --example loop_video
+
       # Exercise MPV FileLoaded/playlist identity and the software frame renderer on a real local
       # (synthetic, tiny) MP4; compile-only example validation cannot catch those runtime failures.
       - name: LoopPlayer local MP4 smoke (software renderer)
         shell: pwsh
         run: |
           $env:PATH = "${{ github.workspace }}\.libmpv;$env:PATH"
-          cargo run -p player --example loop_video -- crates/player/tests/fixtures/loop-smoke.mp4 5 --renderer software --hwdec off
+          cargo run -p player --example loop_video -- crates/player/tests/fixtures/loop-smoke.mp4 5 --renderer software --hwdec off --min-frames 12
 
       # Reporting only until the existing warning backlog is cleared.
       - name: cargo clippy --all-targets (engine)
@@ -140,7 +144,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path limusic-native | Out-Null
-          Copy-Item target\release\limusic-native.exe, target\release\limusic-login.exe, .libmpv\libmpv-2.dll limusic-native\
+          Copy-Item target\release\limusic-native.exe, target\release\limusic-login.exe, target\release\examples\loop_video.exe, .libmpv\libmpv-2.dll limusic-native\
+          Rename-Item limusic-native\loop_video.exe limusic-loop-test.exe
+          Copy-Item native\packaging\windows\Test-LoopPlayer.ps1 limusic-native\
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
           if (-not $crt) { throw "no Visual C++ redistributable folder under $vs" }

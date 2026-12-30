@@ -1147,3 +1147,27 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Sessão de 60 min, orçamento de memória após liberar o renderer e 100 trocas de clipe com liberação de threads/texturas/contextos.
 - Regressão do clipe musical existente, seek, troca de faixa, crossfade e modo teatro em vídeos reais.
 - O smoke automatizado de 5 s não aprova nenhum desses gates físicos. Não iniciar Providers/Animated Artwork antes deles.
+
+---
+
+### 2026-12-30 — LoopPlayer diagnostic included in Windows Setup (V1 testability)
+
+**Implementação**
+- O exemplo crates/player/examples/loop_video.rs agora mede também o maior intervalo observado entre quadros e aceita --min-frames, permitindo que o smoke do fixture de 2 s exija mais de uma passagem do loop.
+- O CI exige pelo menos 12 quadros em 5 s para o fixture conhecido (8 quadros/2 s). Isso evita que um MPV que apenas abre o arquivo, mas não repete o loop, seja considerado aprovado.
+- O workflow compila o exemplo em Release e o empacota no mesmo diretório de instalação como limusic-loop-test.exe. O NSIS também instala Test-LoopPlayer.ps1; a desinstalação remove ambos sem tocar no perfil do usuário.
+- O script abre um seletor de arquivo local e executa as quatro combinações GL/software × hwdec auto-safe/off, por 60 s cada. Produz relatório no Desktop com FPS entregue, maior intervalo entre quadros, CPU, working set/pico de RAM e resultado individual. Não abre janela de vídeo, não altera o player de música, biblioteca ou configurações.
+- A validação de GPU dedicada/utilização continua sendo observada pelo usuário em Gerenciador de Tarefas > Desempenho > GPU; não é medida pelo processo. O teste é um processo diagnóstico separado e não comprova integração no mesmo processo com os decks de áudio.
+
+**Uso pelo testador Windows**
+- Após instalar o Setup que contém esta ferramenta, executar:
+  Set-ExecutionPolicy -Scope Process Bypass -Force
+  & "$env:LOCALAPPDATA\Programs\Limusic mYagoSec\Test-LoopPlayer.ps1"
+- Escolher um vídeo local. Não executar a sessão de uma hora ainda; o gate inicial é a matriz de quatro modos com 60 s cada.
+- A ferramenta existe para testar o novo LoopPlayer; não adiciona botão ou mudança à interface do produto.
+
+**Validação**
+- Esta alteração está preparada para CI Windows/MSVC, ainda sem resultados no momento deste commit.
+- Não declarar V1 aprovado com base no CI; a matriz física depende do Windows/GPU do usuário.
+- V2 tem agora um smoke automatizado mais forte sobre o fixture conhecido; ainda falta inspeção física e sessão prolongada.
+- Não iniciar provedores/Animated Artwork antes de V1/V2 e regressões exigidas pelo handoff.

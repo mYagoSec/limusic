@@ -69,6 +69,31 @@ card, what you did and what happened. Attach the log if something failed:
 
 The log can contain your account name and what you played, so read it before posting it.
 
+
+### Test the new LoopPlayer (hardware validation)
+
+The Windows Setup also installs an internal diagnostic pair: limusic-loop-test.exe and
+Test-LoopPlayer.ps1. These are test tools, not another playback screen or a product feature.
+They exercise the new silent MPV instance and shared frame renderer with a local video, entirely
+off-screen.
+
+After installing the Setup, run this in PowerShell:
+
+    Set-ExecutionPolicy -Scope Process Bypass -Force
+    & "$env:LOCALAPPDATA\Programs\Limusic mYagoSec\Test-LoopPlayer.ps1"
+
+Choose a local MP4/MKV/MOV/WEBM file in the picker. The script runs the four combinations of
+OpenGL/software rendering and automatic/software decoding for 60 seconds each. It reports
+delivered FPS, the largest interval between frames, CPU and RAM, and saves a report on the Desktop.
+It does not open a video window and does not change the app's library, settings or music playback.
+For GPU utilization and dedicated GPU memory, open Task Manager > Performance > GPU while the
+tests run. The regular Limusic app can remain open; playing music there lets you observe total
+system smoothness, although the diagnostic itself runs in a separate process.
+
+If OpenGL is unsupported or one mode fails, the other modes still run; the report records each
+result separately. Send the resulting Limusic-LoopPlayer-*.txt file back for analysis. Do not
+run the one-hour mode yet: the first gate is the four 60-second comparisons.
+
 ## Build it yourself
 
 The supported target is Windows 10/11 x64. You need Rust (stable, MSVC) and Visual Studio Build
