@@ -1370,15 +1370,15 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod renderer_failure_tests {
     use super::{FrameRenderMode, FrameSource, Shared, renderer_failed};
     use std::sync::{Arc, Condvar, Mutex, mpsc};
+    use std::thread::ThreadId;
     use std::time::Duration;
 
     struct VisibilityProbe {
-        changed: mpsc::Sender<bool>,
+        changed: mpsc::Sender<(bool, ThreadId)>,
     }
 
     impl FrameSource for VisibilityProbe {
@@ -1391,13 +1391,14 @@ mod renderer_failure_tests {
         }
 
         fn set_visible(&self, visible: bool) {
-            let _ = self.changed.send(visible);
+            let _ = self.changed.send((visible, std::thread::current().id()));
         }
     }
 
     #[test]
     fn renderer_failure_disables_video_visibility_off_the_render_thread() {
         let (changed, visibility) = mpsc::channel();
+        let caller_thread = std::thread::current().id();
         let source: Arc<dyn FrameSource> = Arc::new(VisibilityProbe { changed });
         let mut ctl = super::Ctl::default();
         ctl.size = Some((640, 360));
@@ -1416,10 +1417,9 @@ mod renderer_failure_tests {
 
         renderer_failed(&shared, "simulated renderer failure".into());
 
-        assert!(
-            !visibility.recv_timeout(Duration::from_secs(1)).unwrap(),
-            "a failed renderer must stop the source's video output"
-        );
+        let (visible, update_thread) = visibility.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(!visible, "a failed renderer must stop the source's video output");
+        assert_ne!(update_thread, caller_thread, "MPV visibility must be changed off-thread");
         let ctl = shared.ctl.lock().unwrap();
         assert!(!ctl.ready);
         assert!(!ctl.running);
