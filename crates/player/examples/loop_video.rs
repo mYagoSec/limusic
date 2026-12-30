@@ -329,9 +329,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         frames.show(None);
         thread::sleep(Duration::from_secs(6));
         player.stop()?;
-        let message = format!(
-            "only {total_frames} frames were delivered; expected at least {min_frames}"
-        );
+        let message =
+            format!("only {total_frames} frames were delivered; expected at least {min_frames}");
         return Err(invalid(message).into());
     }
     frames.show(None);
