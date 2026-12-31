@@ -1240,3 +1240,33 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 1. Conferir o resultado final do workflow `Native app` `52945133767` no commit `50d73d5`.
 2. Corrigir qualquer falha nova antes de avançar.
 3. Com CI nativo verde, preparar a validação real do Best Part (V9) e a matriz manual de UI/seek no Windows. Manter a Etapa 6 aberta até essas validações terminarem.
+
+
+---
+
+### 2026-12-31 — Correção dos erros de compilação GPUI expostos por cargo test (native)
+
+**Falha de validação identificada**
+- Workflow `Native app` `52945133767`, no commit de código `50d73d53c773bde2b64850f455f787197d9e184d`, terminou com falha em `cargo test (native)`.
+- Os testes da engine, o smoke do LoopPlayer e `cargo fmt --check (native)` haviam passado. A compilação do binário nativo em modo de teste revelou nove erros de borrow (`E0502`/`E0500`) em `native/src/ui/bar.rs` e um erro `E0599` em `native/src/ui/theater.rs`.
+- Em `bar.rs`, o read guard de `self.playback.read(cx)` permanecia vivo até a leitura tardia de `pb.best_part`, atravessando chamadas de animação e listeners que precisam de acesso mutável a `cx`.
+- Em `theater.rs`, `.on_hover` estava aplicado a um `Div` sem ID. No GPUI vendorizado, esse listener é fornecido a um elemento stateful, obtido com `.id(...)`; a API correta já era usada na própria barra de volume.
+- O mesmo build revelou um binding `now` não utilizado no tratamento de `best-part`; era aviso, não uma das causas da falha.
+
+**Correção enviada**
+- Commit: `ffdb4b45c32af8dbbf7910c4b7cc436e5c60706e` — `fix(native): release playback read before interactive listeners`.
+- `native/src/ui/bar.rs`: o valor opcional de Best Part é calculado junto do snapshot de Playback, antes dos callbacks/animações do restante do render. O layout posterior usa apenas o `Option<f64>`, permitindo encerrar o empréstimo de Playback antes das chamadas que necessitam de `cx` mutável.
+- `native/src/ui/theater.rs`: a linha de seek recebe o ID estável `theater-seek-row-hover` antes de registrar `.on_hover`, respeitando a API do GPUI vendorizado.
+- `native/src/model.rs`: o binding não utilizado foi substituído por `_`; o comportamento do evento não mudou.
+- Nenhuma dependência, arquivo Cargo, engine de áudio, fila, crossfade, transporte InnerTube ou LoopPlayer foi alterado nesta correção.
+
+**Validação do commit `ffdb4b4` — ainda em andamento neste registro**
+- Workflow `Checks`: execução `52947575342`, no HEAD `ffdb4b45c32af8dbbf7910c4b7cc436e5c60706e`. Formatação, scripts auxiliares e preparação Windows/libmpv passaram; `cargo test --all` estava em execução. Ainda sem resultado final.
+- Workflow `Native app`: execução `52947575317`, no mesmo HEAD. Preparação MSVC/libmpv, formatação da engine e scripts auxiliares passaram; `cargo test --all (engine)` estava em execução. Ainda sem resultado final.
+- Não afirmar que os erros E0502/E0500/E0599 estão resolvidos até `cargo test (native)` compilar e terminar com sucesso no novo HEAD. Karaoke, builds, verificação de imports, Setup e smoke do instalador também permanecem pendentes desta rodada.
+- A validação visual no Windows físico, os testes de hover/seek e a amostra real V9 de 50 faixas seguem pendentes, independentemente do resultado do CI.
+
+**Próxima retomada**
+1. Consultar os resultados dos workflows `52947575342` e `52947575317` no commit `ffdb4b4`.
+2. Se `cargo test (native)` falhar, tratar apenas os erros efetivamente reportados e repetir a validação; não marcar os testes pulados como aprovados.
+3. Com os dois workflows verdes, seguir para validação funcional/visual do Best Part no Windows e para a amostra real V9. Manter a Etapa 6 aberta até esses gates terminarem.
