@@ -796,6 +796,18 @@ impl Render for PlayerBar {
         let speed_chip = super::episode::speed_here(pb, cx);
         let now = pb.now.clone();
         let error = pb.error.clone();
+        // Take the temporary Best Part state while Playback is borrowed. Keeping its read
+        // guard alive through the rest of this render prevents GPUI listeners from borrowing cx mutably.
+        let best_part = (!super::select::selection_bar_visible())
+            .then_some(pb.best_part)
+            .flatten()
+            .filter(|target| {
+                let fresh = pb
+                    .best_part_at
+                    .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(12));
+                let near = (pb.song_secs() - *target).abs() <= 3.0;
+                !near && (fresh || self.seek_row.read(cx).hovered)
+            });
         let (shuffle, repeat) = (q.shuffle, q.repeat.clone());
         let dynamic = shuffle && q.dynamic;
         // The ∞ by the title: autoplay added this track. Matched on the id, so a moment where the
@@ -1202,16 +1214,6 @@ impl Render for PlayerBar {
                         .when(playing_t > 0., |d| d.child(glyph("PauseIcon", playing_t))),
                 ),
         );
-        let best_part = (!super::select::selection_bar_visible())
-            .then_some(pb.best_part)
-            .flatten()
-            .filter(|target| {
-                let fresh = pb
-                    .best_part_at
-                    .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(12));
-                let near = (pb.song_secs() - *target).abs() <= 3.0;
-                !near && (fresh || self.seek_row.read(cx).hovered)
-            });
         let toggle = div().relative().flex_none().size(px(PLAY)).child(toggle).children(
             best_part.map(|target| {
                 div()

@@ -118,7 +118,7 @@ impl Playback {
                 self.best_part_at = None;
             }
             "best-part" => {
-                let Some(now) = self
+                let Some(_) = self
                     .now
                     .as_ref()
                     .filter(|now| v["videoId"].as_str() == Some(now.video_id.as_str()))

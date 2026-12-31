@@ -1132,6 +1132,7 @@ impl Render for Chrome {
         } else {
             let held = self.bar.read(cx).seek_row.read(cx).seeking;
             div()
+                .id("theater-seek-row-hover")
                 .flex()
                 .items_center()
                 .gap_4()
