@@ -1195,3 +1195,4 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - O lookup usa explicitamente `https://www.youtube.com/youtubei/v1/next` com a identidade WEB e não o host `music.youtube.com`. O transporte dedicado reutiliza o proxy configurado da aplicação, mas omite cookie, visitor ID e dados de conta.
 - A pílula tem hitbox fixa de 200 × 28 px, centralizada no botão Play/Pause com deslocamento absoluto; apenas a pílula bloqueia interação atrás dela. A janela mini-player continua sem a função.
 - A barra principal agenda o redesenho no fim da janela inicial de 12 segundos mesmo com a música pausada.
+- O Teatro também agenda a atualização ao completar 12 segundos, inclusive se a reprodução for pausada após o botão aparecer.

@@ -792,6 +792,9 @@ pub struct Chrome {
     karaoke_dot: super::karaoke::Dot,
     /// Pointer inside the Theater seek row; Best Part remains available while it is inspected.
     seek_hovered: bool,
+    /// The last Best Part timestamp whose 12-second visibility timer was scheduled.
+    best_part_timer_at: Option<std::time::Instant>,
+    best_part_task: Option<Task<()>>,
     _minute: Task<()>,
     /// Material You's seek line (D130), white at the rest over a video.
     wave: Entity<super::wave::Wave>,
@@ -811,8 +814,21 @@ impl Chrome {
             let b = bar.read(cx);
             (b.seek.clone(), b.volume.clone())
         };
-        cx.observe(&models.playback, |this, _, cx| {
+        cx.observe(&models.playback, |this, playback, cx| {
             this.art_wave(cx);
+            let best_part_at = playback.best_part_at;
+            if best_part_at != this.best_part_timer_at {
+                this.best_part_timer_at = best_part_at;
+                this.best_part_task = best_part_at.and_then(|at| {
+                    let wait = Duration::from_secs(12).saturating_sub(at.elapsed());
+                    (!wait.is_zero()).then(|| {
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(wait).await;
+                            this.update(cx, |_, cx| cx.notify()).ok();
+                        })
+                    })
+                });
+            }
             cx.notify()
         })
         .detach();
@@ -878,6 +894,8 @@ impl Chrome {
             wheel: px(0.),
             karaoke_dot: super::karaoke::Dot::Off,
             seek_hovered: false,
+            best_part_timer_at: None,
+            best_part_task: None,
             _minute: minute,
             wave,
         }

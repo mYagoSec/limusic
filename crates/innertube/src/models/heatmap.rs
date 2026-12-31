@@ -129,7 +129,7 @@ fn peak_seconds(scores: &[f64], duration_secs: f64) -> Option<f64> {
 
     let center = (best.0 as f64 + 0.5) / values.len() as f64 * duration_secs;
     let target = center - 0.8;
-    if target < 20.0 || center > duration_secs - 10.0 {
+    if target < 20.0 || center >= duration_secs - 10.0 {
         return None;
     }
     Some(target)

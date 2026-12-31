@@ -684,6 +684,7 @@ impl InnerTube {
         set("x-goog-api-format-version", "1");
         set("x-youtube-client-name", &client.client_id);
         set("x-youtube-client-version", &client.client_version);
+        set("origin", YOUTUBE_WEB_ORIGIN);
         set("x-origin", YOUTUBE_WEB_ORIGIN);
         set("referer", YOUTUBE_WEB_REFERER);
         set("user-agent", &client.user_agent);
