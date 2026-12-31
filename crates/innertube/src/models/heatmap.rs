@@ -44,7 +44,8 @@ fn find_markers_map(value: &Value) -> Option<&Value> {
         Value::Object(map) => {
             if let Some(entries) = map.get("markersMap").and_then(Value::as_array) {
                 if let Some(markers) = entries.iter().find_map(|entry| {
-                    entry.pointer("/value/heatmap/heatmapRenderer/heatMarkers")
+                    entry
+                        .pointer("/value/heatmap/heatmapRenderer/heatMarkers")
                         .filter(|markers| markers.is_array())
                 }) {
                     return Some(markers);
@@ -165,17 +166,9 @@ pub fn parse(value: &Value) -> Option<Heatmap> {
     }
     let mut markers = Vec::with_capacity(raw.len());
     for marker in raw {
-        let renderer = if modern {
-            marker.get("heatMarkerRenderer")?
-        } else {
-            marker
-        };
+        let renderer = if modern { marker.get("heatMarkerRenderer")? } else { marker };
         let (start_key, duration_key, score_key) = if modern {
-            (
-                "timeRangeStartMillis",
-                "markerDurationMillis",
-                "heatMarkerIntensityScoreNormalized",
-            )
+            ("timeRangeStartMillis", "markerDurationMillis", "heatMarkerIntensityScoreNormalized")
         } else {
             ("startMillis", "durationMillis", "intensityScoreNormalized")
         };
@@ -263,7 +256,6 @@ mod tests {
         let target = strobe.best_part_secs.unwrap();
         assert!((390.0..410.0).contains(&target), "Strobe target was {target}");
     }
-
 
     #[test]
     fn reads_the_modern_player_bar_markers_map_heatmap() {
