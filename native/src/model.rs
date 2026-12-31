@@ -125,9 +125,7 @@ impl Playback {
                 else {
                     return false;
                 };
-                let Some(target) = v["targetSeconds"]
-                    .as_f64()
-                    .filter(|target| target.is_finite())
+                let Some(target) = v["targetSeconds"].as_f64().filter(|target| target.is_finite())
                 else {
                     return false;
                 };

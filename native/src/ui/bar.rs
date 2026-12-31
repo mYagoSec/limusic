@@ -1206,17 +1206,14 @@ impl Render for PlayerBar {
             .then_some(pb.best_part)
             .flatten()
             .filter(|target| {
-            let fresh =
-                pb.best_part_at.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(12));
-            let near = (pb.song_secs() - *target).abs() <= 3.0;
-            !near && (fresh || self.seek_row.read(cx).hovered)
-        });
-        let toggle = div()
-            .relative()
-            .flex_none()
-            .size(px(PLAY))
-            .child(toggle)
-            .children(best_part.map(|target| {
+                let fresh = pb
+                    .best_part_at
+                    .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(12));
+                let near = (pb.song_secs() - *target).abs() <= 3.0;
+                !near && (fresh || self.seek_row.read(cx).hovered)
+            });
+        let toggle = div().relative().flex_none().size(px(PLAY)).child(toggle).children(
+            best_part.map(|target| {
                 div()
                     .absolute()
                     .left(px((PLAY - 200.) / 2.))
@@ -1225,13 +1222,9 @@ impl Render for PlayerBar {
                     .h(px(28.))
                     .flex()
                     .justify_center()
-                    .child(super::best_part::pill(
-                        self.state.clone(),
-                        target,
-                        primary,
-                        on_primary,
-                    ))
-            }));
+                    .child(super::best_part::pill(self.state.clone(), target, primary, on_primary))
+            }),
+        );
         let next = hint(
             "next",
             t("player.next"),

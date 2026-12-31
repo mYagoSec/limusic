@@ -1261,10 +1261,11 @@ impl Render for Chrome {
             .then_some(pb.best_part)
             .flatten()
             .filter(|target| {
-            let fresh = pb.best_part_at.is_some_and(|at| at.elapsed() < Duration::from_secs(12));
-            let near = (pb.song_secs() - *target).abs() <= 3.0;
-            !near && (fresh || self.seek_hovered)
-        });
+                let fresh =
+                    pb.best_part_at.is_some_and(|at| at.elapsed() < Duration::from_secs(12));
+                let near = (pb.song_secs() - *target).abs() <= 3.0;
+                !near && (fresh || self.seek_hovered)
+            });
         let play_box = if g.short { 48. } else { 64. };
         let play_control = div()
             .relative()
