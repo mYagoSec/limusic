@@ -179,14 +179,6 @@ impl Db {
                 value TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS stream_url_cache (
-            -- Most-replayed section per video. A NULL target is a successful negative result.
-            -- Network errors are never written here; those can be retried on the next play.
-            CREATE TABLE IF NOT EXISTS song_moments (
-                video_id       TEXT PRIMARY KEY,
-                target_seconds REAL,
-                fetched_at     INTEGER NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS song_moments_fetched_at ON song_moments(fetched_at);
                 video_id    TEXT PRIMARY KEY,
                 url         TEXT NOT NULL,
                 itag        INTEGER NOT NULL,
@@ -196,6 +188,14 @@ impl Db {
                 ping_url    TEXT,
                 ping_client TEXT
             );
+            -- Most-replayed section per video. A NULL target is a successful negative result.
+            -- Network errors are never written here; those can be retried on the next play.
+            CREATE TABLE IF NOT EXISTS song_moments (
+                video_id       TEXT PRIMARY KEY,
+                target_seconds REAL,
+                fetched_at     INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS song_moments_fetched_at ON song_moments(fetched_at);
             CREATE TABLE IF NOT EXISTS lyrics_cache (
                 video_id   TEXT PRIMARY KEY,
                 lyrics     TEXT,
@@ -515,6 +515,8 @@ impl Db {
     /// Private session (D202): while it is on, what plays is kept nowhere and told to no one. Not in
     /// a backup, or restoring one could turn it on unseen.
     pub fn private_session(&self) -> bool {
+        self.get_setting(PRIVATE_KEY).as_deref() == Some("true")
+    }
 
     /// A cached most-replayed point: outer None means absent/expired; inner None means a
     /// successful lookup found no usable peak. Positive results live 30 days, misses 7.
@@ -561,8 +563,6 @@ impl Db {
              )",
             [],
         );
-    }
-        self.get_setting(PRIVATE_KEY).as_deref() == Some("true")
     }
 
     pub fn try_get_setting(&self, key: &str) -> rusqlite::Result<Option<String>> {
