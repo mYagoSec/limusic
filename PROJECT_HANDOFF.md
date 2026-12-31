@@ -1181,30 +1181,12 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Essas verificações automatizadas não substituem a execução no Windows físico. V1/V2, a sessão de 60 minutos, as 100 trocas e as regressões do vídeo musical permanecem pendentes.
 
 
-## Best Part — implementação em andamento
-- Adicionada a consulta anônima do heatmap de `/next` pelo cliente WEB, sem cookie, identidade ou registro no histórico.
-- Parser tolerante a wrappers de `macroMarkersListEntity`, com curva suavizada, baseline não crescente (PAVA), corte de subida final e validação de duração.
-- Cache SQLite limitado a 5.000 registros: acerto por 30 dias, ausência de pico/heatmap por 7 dias; erros de rede/servidor não são cacheados. Duração incompatível não contamina o cache.
-- Consulta só depois de cinco segundos efetivamente em reprodução; uma por id/geração, com descarte se a faixa/geração mudar. Arquivos locais, podcasts, transmissões ao vivo, sessão privada, convidados Listen Together e reprodução remota não recebem a ação.
-- Botão flutuante sobre Play/Pause na barra principal e no Teatro; não participa do layout. Some após uso ou quando a reprodução chega a três segundos do alvo. O seek reutiliza `AppState::user_seek`, sem contar o trecho pulado como tempo ouvido.
-- Preferência `best_part` incluída nas configurações, busca de configurações, backup e catálogo inglês/PT-BR.
-- **Ainda não declarar a Etapa 6 concluída:** CI e validações de layout/seek em Windows precisam passar. Permanecem pendentes os testes físicos de alinhamento em 640–2560 px, zoom/escalas, troca Song/Video, dispositivo vinculado, velocidade e regressão de scrobbling.
-
-
-### Best Part — origem e posicionamento revisados
-- O lookup usa explicitamente `https://www.youtube.com/youtubei/v1/next` com a identidade WEB e não o host `music.youtube.com`. O transporte dedicado reutiliza o proxy configurado da aplicação, mas omite cookie, visitor ID e dados de conta.
-- A pílula tem hitbox fixa de 200 × 28 px, centralizada no botão Play/Pause com deslocamento absoluto; apenas a pílula bloqueia interação atrás dela. A janela mini-player continua sem a função.
-- A barra principal agenda o redesenho no fim da janela inicial de 12 segundos mesmo com a música pausada.
-- O Teatro também agenda a atualização ao completar 12 segundos, inclusive se a reprodução for pausada após o botão aparecer.
-- O cache guarda também a duração da versão consultada; um mesmo ID reutilizado com corte/duração diferente não recebe um ponto calculado para outra versão.
-
-
-### Best Part — compatibilidade e sobreposição
-- O parser aceita os dois formatos de heatmap do YouTube: `markersMap[].value.heatmap.heatmapRenderer.heatMarkers[]` e o fallback `frameworkUpdates...macroMarkersListEntity`, com teste unitário para a rota atual.
-- O botão fica oculto enquanto a barra flutuante de seleção múltipla está visível; os temporizadores da barra principal e do Teatro mantêm o redesenho no limite de 12 segundos.
-
-
-### Best Part — WEB bootstrap
-- A consulta usa o `INNERTUBE_API_KEY`, a versão WEB e o `VISITOR_DATA` público extraídos de `youtube.com/watch`, com cache apenas em memória por 30 minutos.
-- O POST `youtube.com/youtubei/v1/next` envia apenas o consentimento público e `VISITOR_DATA`; não lê nem envia cookie de login, SAPISIDHASH, identificadores de conta/canal ou credenciais do webview. O cliente HTTP não mantém cookie jar e os headers são explícitos.
-- O caminho respeita o proxy configurado no app. Os dados de bootstrap não são persistidos em SQLite, logs ou preferências.
+## Best Part — estado atual da implementação
+- Consulta direta ao endpoint público `https://www.youtube.com/youtubei/v1/next?prettyPrint=false`, usando o cliente WEB já configurado no app. A chamada é independente da sessão: não lê cookies, Visitor ID, SAPISIDHASH, dados de conta/canal ou credenciais do webview.
+- Não faz uma requisição extra à página `/watch`, nem extrai API key ou token de visitante. O transporte continua respeitando o proxy configurado no app.
+- O parser lê `frameworkUpdates.entityBatchUpdate.mutations[].payload.macroMarkersListEntity.markersList`. Valida marcadores, duração e intensidade, suaviza a curva, ajusta a linha de base não crescente e procura o maior residual fora dos quatro últimos segmentos.
+- A busca começa após cinco segundos efetivamente reproduzidos. Só roda uma vez por faixa/geração e é ignorada em sessão privada, arquivos locais, episódios, lives, convidados Listen Together e reprodução remota.
+- O cache SQLite é limitado a 5.000 faixas, com acertos por 30 dias e ausências de pico por 7 dias. A duração do corte integra a chave efetiva; cache antigo sem duração é descartado na migração.
+- A ação fica junto ao Play/Pause na barra principal e no Theater, não desloca os controles, some após uso ou ao chegar perto do alvo e fica oculta durante a barra de seleção múltipla.
+- A preferência pode ser desativada, entra no backup e tem rótulos em inglês e PT-BR.
+- **Ainda não declarar a Etapa 6 concluída:** faltam CI verde no HEAD atual, validação de resposta real do YouTube e regressões de interface/seek no Windows. Não publicar Setup nem pedir teste antes disso.

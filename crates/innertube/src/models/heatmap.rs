@@ -1,4 +1,4 @@
-//! YouTube Music's most-replayed graph from the anonymous `/next` response.
+//! YouTube's most-replayed graph from the anonymous youtube.com WEB `/next` response.
 //!
 //! The graph is an internal response field, not a stable public API. Missing or changed shapes are
 //! treated as an ordinary miss: callers must never turn a parse failure into a user-facing error.
@@ -39,25 +39,6 @@ fn number(value: &Value) -> Option<f64> {
 
 /// Find the `macroMarkersListEntity` payload anywhere in framework updates. YouTube has moved the
 /// entity through several wrapper objects, so the traversal is deliberately shape-tolerant.
-fn find_markers_map(value: &Value) -> Option<&Value> {
-    match value {
-        Value::Object(map) => {
-            if let Some(entries) = map.get("markersMap").and_then(Value::as_array) {
-                if let Some(markers) = entries.iter().find_map(|entry| {
-                    entry
-                        .pointer("/value/heatmap/heatmapRenderer/heatMarkers")
-                        .filter(|markers| markers.is_array())
-                }) {
-                    return Some(markers);
-                }
-            }
-            map.values().find_map(find_markers_map)
-        }
-        Value::Array(items) => items.iter().find_map(find_markers_map),
-        _ => None,
-    }
-}
-
 fn find_entity(value: &Value) -> Option<&Value> {
     match value {
         Value::Object(map) => {
@@ -125,7 +106,7 @@ fn non_increasing_fit(values: &[f64]) -> Vec<f64> {
 
 fn peak_seconds(scores: &[f64], duration_secs: f64) -> Option<f64> {
     const PEAK_MIN: f64 = 0.03;
-    if scores.len() < 12 || !duration_secs.is_finite() || duration_secs <= 30.0 {
+    if scores.len() < 8 || !duration_secs.is_finite() || duration_secs <= 30.0 {
         return None;
     }
 
@@ -145,36 +126,21 @@ fn peak_seconds(scores: &[f64], duration_secs: f64) -> Option<f64> {
         return None;
     }
 
-    let center = (best.0 as f64 + 0.5) / values.len() as f64 * duration_secs;
-    let target = center - 0.8;
-    if target < 20.0 || center >= duration_secs - 10.0 {
-        return None;
-    }
-    Some(target)
+    Some((best.0 as f64 + 0.5) / values.len() as f64 * duration_secs)
 }
 
-/// Parse both YouTube heatmap response formats: the player-bar `markersMap` and the
-/// `frameworkUpdates` `macroMarkersListEntity` fallback. An existing graph without a valid local
-/// peak is represented by `best_part_secs: None`, not an API failure.
+/// Parse YouTube's `frameworkUpdates...macroMarkersListEntity` graph from `/next`.
+/// A graph without a meaningful local peak is a successful result with `best_part_secs: None`.
 pub fn parse(value: &Value) -> Option<Heatmap> {
-    let (raw, modern) = find_markers_map(value)
-        .map(|markers| (markers, true))
-        .or_else(|| find_entity(value).map(|markers| (markers, false)))?;
-    let raw = raw.as_array()?;
-    if raw.len() < 12 {
+    let raw = find_entity(value)?.as_array()?;
+    if raw.len() < 8 {
         return None;
     }
     let mut markers = Vec::with_capacity(raw.len());
-    for marker in raw {
-        let renderer = if modern { marker.get("heatMarkerRenderer")? } else { marker };
-        let (start_key, duration_key, score_key) = if modern {
-            ("timeRangeStartMillis", "markerDurationMillis", "heatMarkerIntensityScoreNormalized")
-        } else {
-            ("startMillis", "durationMillis", "intensityScoreNormalized")
-        };
-        let start_secs = number(renderer.get(start_key)?)? / 1000.0;
-        let duration_secs = number(renderer.get(duration_key)?)? / 1000.0;
-        let score = number(renderer.get(score_key)?)?;
+    for renderer in raw {
+        let start_secs = number(renderer.get("startMillis")?)? / 1000.0;
+        let duration_secs = number(renderer.get("durationMillis")?)? / 1000.0;
+        let score = number(renderer.get("intensityScoreNormalized")?)?;
         if !start_secs.is_finite()
             || !duration_secs.is_finite()
             || !score.is_finite()
@@ -232,10 +198,10 @@ mod tests {
                     "mutations": [{
                         "payload": {
                             "macroMarkersListEntity": {
-                                "markersList": [{
+                                "markersList": {
                                     "markerType": "MARKER_TYPE_HEATMAP",
                                     "markers": markers
-                                }]
+                                }
                             }
                         }
                     }]
@@ -258,56 +224,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_modern_player_bar_markers_map_heatmap() {
-        let legacy = curve(230.0, Some(25), false);
-        let markers = legacy
-            .pointer("/frameworkUpdates/entityBatchUpdate/mutations/0/payload/macroMarkersListEntity/markersList/markers")
-            .unwrap()
-            .as_array()
-            .unwrap();
-        let heat_markers: Vec<Value> = markers
-            .iter()
-            .map(|marker| {
-                json!({
-                    "heatMarkerRenderer": {
-                        "timeRangeStartMillis": marker["startMillis"],
-                        "markerDurationMillis": marker["durationMillis"],
-                        "heatMarkerIntensityScoreNormalized": marker["intensityScoreNormalized"]
-                    }
-                })
-            })
-            .collect();
-        let modern = json!({
-            "playerOverlays": {
-                "playerOverlayRenderer": {
-                    "decoratedPlayerBarRenderer": {
-                        "decoratedPlayerBarRenderer": {
-                            "playerBar": {
-                                "multiMarkersPlayerBarRenderer": {
-                                    "markersMap": [{
-                                        "key": "HEATSEEKER",
-                                        "value": {
-                                            "heatmap": {
-                                                "heatmapRenderer": {
-                                                    "heatMarkers": heat_markers
-                                                }
-                                            }
-                                        }
-                                    }]
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        let graph = parse(&modern).unwrap();
-        assert!(graph.fits(230.0));
-        let target = graph.best_part_secs.unwrap();
-        assert!((50.0..65.0).contains(&target), "modern marker-map target was {target}");
-    }
-
-    #[test]
     fn falling_graph_and_final_rise_are_not_replay_peaks() {
         assert_eq!(parse(&curve(230.0, None, false)).unwrap().best_part_secs, None);
         assert_eq!(parse(&curve(230.0, None, true)).unwrap().best_part_secs, None);
@@ -316,10 +232,10 @@ mod tests {
     #[test]
     fn ignores_missing_or_malformed_heatmap_entities() {
         assert!(parse(&json!({"frameworkUpdates":{}})).is_none());
-        let malformed = json!({"macroMarkersListEntity":{"markersList":[{
+        let malformed = json!({"macroMarkersListEntity":{"markersList":{
             "markerType":"MARKER_TYPE_HEATMAP",
             "markers":[{"startMillis":0,"durationMillis":1000}]
-        }]}});
+        }}});
         assert!(parse(&malformed).is_none());
     }
 

@@ -4454,8 +4454,8 @@ impl AppState {
             {
                 Ok(Some(target)) => target,
                 Ok(None) => return,
-                Err(error) => {
-                    tracing::debug!(%error, video_id, "Best Part heatmap lookup failed; not caching");
+                Err(_) => {
+                    tracing::debug!("Best Part heatmap lookup failed; not caching");
                     return;
                 }
             };

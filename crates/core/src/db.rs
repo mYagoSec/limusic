@@ -293,6 +293,17 @@ impl Db {
             );
             "#,
         )?;
+        // Earlier Best Part preview builds created this cache before duration became part of its key.
+        // A successful ALTER means old rows cannot be trusted against alternate cuts.
+        if conn
+            .execute(
+                "ALTER TABLE song_moments ADD COLUMN duration_secs REAL NOT NULL DEFAULT 0",
+                [],
+            )
+            .is_ok()
+        {
+            let _ = conn.execute("DELETE FROM song_moments", []);
+        }
         // Migrate pre-Phase-4 DBs that predate the loudness_db column. Errors ("duplicate column")
         // on fresh DBs are expected and ignored — the cache is disposable anyway.
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN loudness_db REAL", []);
