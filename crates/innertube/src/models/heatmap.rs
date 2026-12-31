@@ -104,8 +104,12 @@ fn non_increasing_fit(values: &[f64]) -> Vec<f64> {
     fitted
 }
 
+const PEAK_MIN: f64 = 0.03;
+const BEST_PART_LEAD_SECS: f64 = 0.8;
+const BEST_PART_MIN_SECS: f64 = 20.0;
+const BEST_PART_END_GUARD_SECS: f64 = 10.0;
+
 fn peak_seconds(scores: &[f64], duration_secs: f64) -> Option<f64> {
-    const PEAK_MIN: f64 = 0.03;
     if scores.len() < 8 || !duration_secs.is_finite() || duration_secs <= 30.0 {
         return None;
     }
@@ -126,7 +130,17 @@ fn peak_seconds(scores: &[f64], duration_secs: f64) -> Option<f64> {
         return None;
     }
 
-    Some((best.0 as f64 + 0.5) / values.len() as f64 * duration_secs)
+    // Each marker represents an interval, so its detected point is the interval's center, as in
+    // BitChord. Start the seek 800 ms before it, matching BitChord's preview lead.
+    let peak_secs = (best.0 as f64 + 0.5) / values.len() as f64 * duration_secs;
+    let target_secs = peak_secs - BEST_PART_LEAD_SECS;
+    if target_secs < BEST_PART_MIN_SECS
+        || duration_secs - target_secs <= BEST_PART_END_GUARD_SECS
+    {
+        return None;
+    }
+
+    Some(target_secs)
 }
 
 /// Parse YouTube's `frameworkUpdates...macroMarkersListEntity` graph from `/next`.
@@ -215,12 +229,20 @@ mod tests {
         let bright = parse(&curve(230.0, Some(25), false)).unwrap();
         assert!(bright.fits(230.0));
         let target = bright.best_part_secs.unwrap();
-        assert!((50.0..65.0).contains(&target), "Mr. Brightside target was {target}");
+        assert!((target - 57.85).abs() < 0.01, "Mr. Brightside target was {target}");
 
         let strobe = parse(&curve(640.0, Some(62), false)).unwrap();
         assert!(strobe.fits(640.0));
         let target = strobe.best_part_secs.unwrap();
-        assert!((390.0..410.0).contains(&target), "Strobe target was {target}");
+        assert!((target - 399.2).abs() < 0.01, "Strobe target was {target}");
+    }
+
+    #[test]
+    fn rejects_peaks_before_twenty_seconds_or_within_ten_seconds_of_the_end() {
+        // 8.5% of 230 seconds, less the 800 ms lead, is before the allowed target.
+        assert_eq!(parse(&curve(230.0, Some(8), false)).unwrap().best_part_secs, None);
+        // The peak is after 20 seconds, but the resulting seek is less than 10 seconds from EOF.
+        assert_eq!(parse(&curve(31.0, Some(80), false)).unwrap().best_part_secs, None);
     }
 
     #[test]
