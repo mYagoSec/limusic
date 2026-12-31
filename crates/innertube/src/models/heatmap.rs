@@ -134,9 +134,7 @@ fn peak_seconds(scores: &[f64], duration_secs: f64) -> Option<f64> {
     // BitChord. Start the seek 800 ms before it, matching BitChord's preview lead.
     let peak_secs = (best.0 as f64 + 0.5) / values.len() as f64 * duration_secs;
     let target_secs = peak_secs - BEST_PART_LEAD_SECS;
-    if target_secs < BEST_PART_MIN_SECS
-        || duration_secs - target_secs <= BEST_PART_END_GUARD_SECS
-    {
+    if target_secs < BEST_PART_MIN_SECS || duration_secs - target_secs <= BEST_PART_END_GUARD_SECS {
         return None;
     }
 
