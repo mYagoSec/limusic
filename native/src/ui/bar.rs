@@ -54,7 +54,7 @@ pub struct PlayerBar {
     karaoke_dot: super::karaoke::Dot,
     /// The last Best Part timestamp whose 12-second visibility timer was scheduled.
     best_part_timer_at: Option<std::time::Instant>,
-    best_part_task: Option<Task<()>>,
+    _best_part_task: Option<Task<()>>,
 }
 
 thread_local! {
@@ -303,7 +303,7 @@ impl PlayerBar {
             let best_part_at = pb.read(cx).best_part_at;
             if best_part_at != this.best_part_timer_at {
                 this.best_part_timer_at = best_part_at;
-                this.best_part_task = best_part_at.and_then(|at| {
+                this._best_part_task = best_part_at.and_then(|at| {
                     let wait = std::time::Duration::from_secs(12).saturating_sub(at.elapsed());
                     (!wait.is_zero()).then(|| {
                         cx.spawn_in(window, async move |this, cx| {
@@ -378,7 +378,7 @@ impl PlayerBar {
             artist: Scroll::default(),
             karaoke_dot: super::karaoke::Dot::Off,
             best_part_timer_at: None,
-            best_part_task: None,
+            _best_part_task: None,
         }
     }
 
@@ -1202,8 +1202,12 @@ impl Render for PlayerBar {
                         .when(playing_t > 0., |d| d.child(glyph("PauseIcon", playing_t))),
                 ),
         );
-        let best_part = pb.best_part.filter(|target| {
-            let fresh = pb.best_part_at.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(12));
+        let best_part = (!super::select::selection_bar_visible())
+            .then_some(pb.best_part)
+            .flatten()
+            .filter(|target| {
+            let fresh =
+                pb.best_part_at.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(12));
             let near = (pb.song_secs() - *target).abs() <= 3.0;
             !near && (fresh || self.seek_row.read(cx).hovered)
         });

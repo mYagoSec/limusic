@@ -1197,3 +1197,8 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - A barra principal agenda o redesenho no fim da janela inicial de 12 segundos mesmo com a música pausada.
 - O Teatro também agenda a atualização ao completar 12 segundos, inclusive se a reprodução for pausada após o botão aparecer.
 - O cache guarda também a duração da versão consultada; um mesmo ID reutilizado com corte/duração diferente não recebe um ponto calculado para outra versão.
+
+
+### Best Part — compatibilidade e sobreposição
+- O parser aceita os dois formatos de heatmap do YouTube: `markersMap[].value.heatmap.heatmapRenderer.heatMarkers[]` e o fallback `frameworkUpdates...macroMarkersListEntity`, com teste unitário para a rota atual.
+- O botão fica oculto enquanto a barra flutuante de seleção múltipla está visível; os temporizadores da barra principal e do Teatro mantêm o redesenho no limite de 12 segundos.

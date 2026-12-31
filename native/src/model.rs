@@ -118,11 +118,17 @@ impl Playback {
                 self.best_part_at = None;
             }
             "best-part" => {
-                let Some(now) = self.now.as_ref().filter(|now| v["videoId"] == now.video_id) else {
+                let Some(now) = self
+                    .now
+                    .as_ref()
+                    .filter(|now| v["videoId"].as_str() == Some(now.video_id.as_str()))
+                else {
                     return false;
                 };
-                let _ = now;
-                let Some(target) = v["targetSeconds"].as_f64().filter(|target| target.is_finite()) else {
+                let Some(target) = v["targetSeconds"]
+                    .as_f64()
+                    .filter(|target| target.is_finite())
+                else {
                     return false;
                 };
                 self.best_part = Some(target);
@@ -1070,15 +1076,9 @@ mod tests {
     fn best_part_is_scoped_to_the_current_track_and_dismissed_near_the_target() {
         let mut playback = Playback::default();
         playback.apply("now-playing", &json!({"videoId":"bright","title":"Mr. Brightside"}));
-        assert!(!playback.apply(
-            "best-part",
-            &json!({"videoId":"wrong","targetSeconds":58.0})
-        ));
+        assert!(!playback.apply("best-part", &json!({"videoId":"wrong","targetSeconds":58.0})));
         assert!(playback.best_part.is_none());
-        assert!(playback.apply(
-            "best-part",
-            &json!({"videoId":"bright","targetSeconds":58.0})
-        ));
+        assert!(playback.apply("best-part", &json!({"videoId":"bright","targetSeconds":58.0})));
         assert_eq!(playback.best_part, Some(58.0));
         playback.apply("position", &json!({"position":55.5}));
         assert_eq!(playback.best_part, None);

@@ -39,6 +39,24 @@ fn number(value: &Value) -> Option<f64> {
 
 /// Find the `macroMarkersListEntity` payload anywhere in framework updates. YouTube has moved the
 /// entity through several wrapper objects, so the traversal is deliberately shape-tolerant.
+fn find_markers_map(value: &Value) -> Option<&Value> {
+    match value {
+        Value::Object(map) => {
+            if let Some(entries) = map.get("markersMap").and_then(Value::as_array) {
+                if let Some(markers) = entries.iter().find_map(|entry| {
+                    entry.pointer("/value/heatmap/heatmapRenderer/heatMarkers")
+                        .filter(|markers| markers.is_array())
+                }) {
+                    return Some(markers);
+                }
+            }
+            map.values().find_map(find_markers_map)
+        }
+        Value::Array(items) => items.iter().find_map(find_markers_map),
+        _ => None,
+    }
+}
+
 fn find_entity(value: &Value) -> Option<&Value> {
     match value {
         Value::Object(map) => {
@@ -134,18 +152,36 @@ fn peak_seconds(scores: &[f64], duration_secs: f64) -> Option<f64> {
     Some(target)
 }
 
-/// Parse the current YouTube `macroMarkersListEntity` graph. Returns None when no usable graph is
-/// present; an existing graph without a valid local peak is represented by `best_part_secs: None`.
+/// Parse both YouTube heatmap response formats: the player-bar `markersMap` and the
+/// `frameworkUpdates` `macroMarkersListEntity` fallback. An existing graph without a valid local
+/// peak is represented by `best_part_secs: None`, not an API failure.
 pub fn parse(value: &Value) -> Option<Heatmap> {
-    let raw = find_entity(value)?.as_array()?;
+    let (raw, modern) = find_markers_map(value)
+        .map(|markers| (markers, true))
+        .or_else(|| find_entity(value).map(|markers| (markers, false)))?;
+    let raw = raw.as_array()?;
     if raw.len() < 12 {
         return None;
     }
     let mut markers = Vec::with_capacity(raw.len());
     for marker in raw {
-        let start_secs = number(marker.get("startMillis")?)? / 1000.0;
-        let duration_secs = number(marker.get("durationMillis")?)? / 1000.0;
-        let score = number(marker.get("intensityScoreNormalized")?)?;
+        let renderer = if modern {
+            marker.get("heatMarkerRenderer")?
+        } else {
+            marker
+        };
+        let (start_key, duration_key, score_key) = if modern {
+            (
+                "timeRangeStartMillis",
+                "markerDurationMillis",
+                "heatMarkerIntensityScoreNormalized",
+            )
+        } else {
+            ("startMillis", "durationMillis", "intensityScoreNormalized")
+        };
+        let start_secs = number(renderer.get(start_key)?)? / 1000.0;
+        let duration_secs = number(renderer.get(duration_key)?)? / 1000.0;
+        let score = number(renderer.get(score_key)?)?;
         if !start_secs.is_finite()
             || !duration_secs.is_finite()
             || !score.is_finite()
@@ -226,6 +262,57 @@ mod tests {
         assert!(strobe.fits(640.0));
         let target = strobe.best_part_secs.unwrap();
         assert!((390.0..410.0).contains(&target), "Strobe target was {target}");
+    }
+
+
+    #[test]
+    fn reads_the_modern_player_bar_markers_map_heatmap() {
+        let legacy = curve(230.0, Some(25), false);
+        let markers = legacy
+            .pointer("/frameworkUpdates/entityBatchUpdate/mutations/0/payload/macroMarkersListEntity/markersList/0/markers")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let heat_markers: Vec<Value> = markers
+            .iter()
+            .map(|marker| {
+                json!({
+                    "heatMarkerRenderer": {
+                        "timeRangeStartMillis": marker["startMillis"],
+                        "markerDurationMillis": marker["durationMillis"],
+                        "heatMarkerIntensityScoreNormalized": marker["intensityScoreNormalized"]
+                    }
+                })
+            })
+            .collect();
+        let modern = json!({
+            "playerOverlays": {
+                "playerOverlayRenderer": {
+                    "decoratedPlayerBarRenderer": {
+                        "decoratedPlayerBarRenderer": {
+                            "playerBar": {
+                                "multiMarkersPlayerBarRenderer": {
+                                    "markersMap": [{
+                                        "key": "HEATSEEKER",
+                                        "value": {
+                                            "heatmap": {
+                                                "heatmapRenderer": {
+                                                    "heatMarkers": heat_markers
+                                                }
+                                            }
+                                        }
+                                    }]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let graph = parse(&modern).unwrap();
+        assert!(graph.fits(230.0));
+        let target = graph.best_part_secs.unwrap();
+        assert!((50.0..65.0).contains(&target), "modern marker-map target was {target}");
     }
 
     #[test]

@@ -794,7 +794,7 @@ pub struct Chrome {
     seek_hovered: bool,
     /// The last Best Part timestamp whose 12-second visibility timer was scheduled.
     best_part_timer_at: Option<std::time::Instant>,
-    best_part_task: Option<Task<()>>,
+    _best_part_task: Option<Task<()>>,
     _minute: Task<()>,
     /// Material You's seek line (D130), white at the rest over a video.
     wave: Entity<super::wave::Wave>,
@@ -819,7 +819,7 @@ impl Chrome {
             let best_part_at = playback.read(cx).best_part_at;
             if best_part_at != this.best_part_timer_at {
                 this.best_part_timer_at = best_part_at;
-                this.best_part_task = best_part_at.and_then(|at| {
+                this._best_part_task = best_part_at.and_then(|at| {
                     let wait = Duration::from_secs(12).saturating_sub(at.elapsed());
                     (!wait.is_zero()).then(|| {
                         cx.spawn(async move |this, cx| {
@@ -895,7 +895,7 @@ impl Chrome {
             karaoke_dot: super::karaoke::Dot::Off,
             seek_hovered: false,
             best_part_timer_at: None,
-            best_part_task: None,
+            _best_part_task: None,
             _minute: minute,
             wave,
         }
@@ -1257,7 +1257,10 @@ impl Render for Chrome {
             window,
             cx,
         );
-        let best_part = pb.best_part.filter(|target| {
+        let best_part = (!super::select::selection_bar_visible())
+            .then_some(pb.best_part)
+            .flatten()
+            .filter(|target| {
             let fresh = pb.best_part_at.is_some_and(|at| at.elapsed() < Duration::from_secs(12));
             let near = (pb.song_secs() - *target).abs() <= 3.0;
             !near && (fresh || self.seek_hovered)
