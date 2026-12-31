@@ -1270,3 +1270,13 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 1. Consultar os resultados dos workflows `52947575342` e `52947575317` no commit `ffdb4b4`.
 2. Se `cargo test (native)` falhar, tratar apenas os erros efetivamente reportados e repetir a validação; não marcar os testes pulados como aprovados.
 3. Com os dois workflows verdes, seguir para validação funcional/visual do Best Part no Windows e para a amostra real V9. Manter a Etapa 6 aberta até esses gates terminarem.
+
+
+---
+
+### 2026-12-31 — Checkpoint de CI no commit ffdb4b4
+
+- `Checks`, execução `52947575342`, no commit de código `ffdb4b45c32af8dbbf7910c4b7cc436e5c60706e`: **concluída com sucesso**. Passaram `cargo fmt --all --check`, scripts auxiliares, `cargo test --all`, `cargo check -p player --examples` e `cargo clippy`.
+- `Native app`, execução `52947575317`, no mesmo commit: continuava em `cargo test (native)` no momento do checkpoint. Já passaram preparação MSVC/libmpv, formatação da engine, scripts, `cargo test --all (engine)`, `cargo check -p player --examples`, build do diagnóstico LoopPlayer, smoke de MP4 em software renderer, clippy da engine e `cargo fmt --check (native)`.
+- Nenhum resultado de `cargo test (native)`, karaoke, build nativo, import table, packaging ou smoke do Setup é declarado aqui; essas etapas ainda não haviam concluído.
+- Próxima ação: obter o resultado de `cargo test (native)` em `52947575317`. Se passar, acompanhar o restante da pipeline até Setup; se falhar, ler o log e corrigir apenas o erro real.
