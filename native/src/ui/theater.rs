@@ -1248,6 +1248,7 @@ impl Render for Chrome {
         let play_control = div()
             .relative()
             .flex_none()
+            .size(px(play_box))
             .mx_1()
             .child(
                 round(
@@ -1266,9 +1267,10 @@ impl Render for Chrome {
             .children(best_part.map(|target| {
                 div()
                     .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom(px(play_box + 8.))
+                    .left(px((play_box - 200.) / 2.))
+                    .bottom(px(play_box + 14.))
+                    .w(px(200.))
+                    .h(px(28.))
                     .flex()
                     .justify_center()
                     .child(super::best_part::pill(

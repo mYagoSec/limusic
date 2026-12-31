@@ -344,21 +344,27 @@ impl InnerTube {
     /// What the uploader wrote under `video_id`. `client` is the WEB client: this is YouTube's own
     /// watch page, YouTube Music's `next` and `/player` carry none of it (live-checked 2026-12-27,
     /// 95 KB). Anonymous: nothing in it is the account's.
-    /// Anonymous `/next` metadata for the most-replayed heatmap. No cookie, account identity,
-    /// or watch-history attribution is sent; a denied or missing graph is an ordinary miss.
+    /// Anonymous youtube.com WEB `/next` metadata for the most-replayed heatmap. No cookie,
+    /// visitor identifier, account identity, or watch-history attribution is sent.
     pub async fn heatmap(
         &self,
         client: &YouTubeClient,
         video_id: &str,
     ) -> Result<Option<Heatmap>, Error> {
-        #[derive(Serialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Body<'a> {
-            context: Context,
-            video_id: &'a str,
-        }
-        let body = Body { context: self.context_anonymous(client), video_id };
-        let value = self.post_no_heal("next", client, &body, false).await?;
+        // This is youtube.com's watch-page WEB request. YouTube Music's /next does not
+        // include macroMarkersListEntity, even when the song's watch page has a heatmap.
+        let body = serde_json::json!({
+            "context": {
+                "client": {
+                    "clientName": &client.client_name,
+                    "clientVersion": &client.client_version,
+                    "hl": "en",
+                    "gl": "US"
+                }
+            },
+            "videoId": video_id
+        });
+        let value = self.post_youtube_web("next", client, &body).await?;
         Ok(heatmap::parse(&value))
     }
 

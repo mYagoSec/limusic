@@ -4455,7 +4455,11 @@ impl AppState {
 
             // Re-check the queue identity as well as the generation. Song/Video can change the
             // video id without representing a new user-selected queue generation.
-            if me.generation.load(Ordering::SeqCst) != gen || me.showing_remote() {
+            if me.generation.load(Ordering::SeqCst) != gen
+                || me.showing_remote()
+                || me.db.get_setting("best_part").as_deref() == Some("false")
+                || me.db.private_session()
+            {
                 return;
             }
             let Some(current) = me.current_item().await else { return };

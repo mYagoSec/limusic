@@ -1189,3 +1189,9 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Botão flutuante sobre Play/Pause na barra principal e no Teatro; não participa do layout. Some após uso ou quando a reprodução chega a três segundos do alvo. O seek reutiliza `AppState::user_seek`, sem contar o trecho pulado como tempo ouvido.
 - Preferência `best_part` incluída nas configurações, busca de configurações, backup e catálogo inglês/PT-BR.
 - **Ainda não declarar a Etapa 6 concluída:** CI e validações de layout/seek em Windows precisam passar. Permanecem pendentes os testes físicos de alinhamento em 640–2560 px, zoom/escalas, troca Song/Video, dispositivo vinculado, velocidade e regressão de scrobbling.
+
+
+### Best Part — origem e posicionamento revisados
+- O lookup usa explicitamente `https://www.youtube.com/youtubei/v1/next` com a identidade WEB e não o host `music.youtube.com`. O transporte dedicado reutiliza o proxy configurado da aplicação, mas omite cookie, visitor ID e dados de conta.
+- A pílula tem hitbox fixa de 200 × 28 px, centralizada no botão Play/Pause com deslocamento absoluto; apenas a pílula bloqueia interação atrás dela. A janela mini-player continua sem a função.
+- A barra principal agenda o redesenho no fim da janela inicial de 12 segundos mesmo com a música pausada.

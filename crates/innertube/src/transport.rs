@@ -17,6 +17,9 @@ use crate::models::context::Locale;
 pub const BASE_URL: &str = "https://music.youtube.com/youtubei/v1/";
 pub const ORIGIN: &str = "https://music.youtube.com";
 pub const REFERER: &str = "https://music.youtube.com/";
+const YOUTUBE_WEB_BASE_URL: &str = "https://www.youtube.com/youtubei/v1/";
+const YOUTUBE_WEB_ORIGIN: &str = "https://www.youtube.com";
+const YOUTUBE_WEB_REFERER: &str = "https://www.youtube.com/";
 pub const SW_JS_DATA_URL: &str = "https://music.youtube.com/sw.js_data";
 const FRONT_PAGE_URL: &str = "https://music.youtube.com/";
 
@@ -654,6 +657,65 @@ impl InnerTube {
     }
 
     /// POST raw bytes to a path on the same origin that is *not* under `/youtubei`, with this
+    /// Read an anonymous endpoint from youtube.com (not music.youtube.com). WEB's most-replayed
+    /// graph exists on the watch origin only. This request deliberately sends no cookie, visitor
+    /// identifier or account metadata; the normal configured proxy is still respected.
+    pub(crate) async fn post_youtube_web<B: Serialize>(
+        &self,
+        path: &str,
+        client: &YouTubeClient,
+        body: &B,
+    ) -> Result<serde_json::Value, Error> {
+        let sep = if path.contains('?') { '&' } else { '?' };
+        let url = format!("{YOUTUBE_WEB_BASE_URL}{path}{sep}prettyPrint=false");
+        let body = serde_json::to_vec(body)?;
+
+        let mut headers = HeaderMap::new();
+        let mut set = |name: &'static str, value: &str| {
+            if let (Ok(name), Ok(value)) = (
+                HeaderName::from_bytes(name.as_bytes()),
+                HeaderValue::from_str(value),
+            ) {
+                headers.insert(name, value);
+            }
+        };
+        set("content-type", "application/json");
+        set("accept", "application/json");
+        set("x-goog-api-format-version", "1");
+        set("x-youtube-client-name", &client.client_id);
+        set("x-youtube-client-version", &client.client_version);
+        set("x-origin", YOUTUBE_WEB_ORIGIN);
+        set("referer", YOUTUBE_WEB_REFERER);
+        set("user-agent", &client.user_agent);
+
+        let mut delay = Duration::from_millis(500);
+        for attempt in 1..=3 {
+            let response = self
+                .http
+                .post(&url)
+                .headers(headers.clone())
+                .body(body.clone())
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
+                .and_then(|response| response.error_for_status());
+
+            match response {
+                Ok(response) => return Ok(response.json().await?),
+                Err(error)
+                    if attempt < 3
+                        && (error.is_timeout() || error.is_connect() || error.is_request()) =>
+                {
+                    tracing::debug!(attempt, error = %error, "retrying anonymous YouTube WEB heatmap request");
+                    tokio::time::sleep(delay).await;
+                    delay *= 2;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        unreachable!("the bounded retry loop always returns")
+    }
+
     /// client's headers plus `extra`, and hand back the response headers along with the body.
     ///
     /// Google's resumable uploader ("Scotty") lives on its own path and answers the first step in

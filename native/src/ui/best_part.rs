@@ -16,9 +16,11 @@ pub(super) fn pill(
 ) -> AnyElement {
     div()
         .id("best-part-pill")
+        .occlude()
         .flex_none()
         .cursor_pointer()
         .px_2()
+        .h(gpui::px(28.))
         .py_1()
         .rounded(theme::radius_4xl())
         .bg(background)
