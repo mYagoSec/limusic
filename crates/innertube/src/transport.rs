@@ -713,26 +713,41 @@ impl InnerTube {
         }
 
         let mut headers = HeaderMap::new();
-        headers.insert(reqwest::header::ACCEPT, HeaderValue::from_static(
-            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        ));
-        headers.insert(reqwest::header::ACCEPT_LANGUAGE, HeaderValue::from_static("en-US,en;q=0.9"));
+        headers.insert(
+            reqwest::header::ACCEPT,
+            HeaderValue::from_static(
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            ),
+        );
+        headers
+            .insert(reqwest::header::ACCEPT_LANGUAGE, HeaderValue::from_static("en-US,en;q=0.9"));
         headers.insert(reqwest::header::COOKIE, HeaderValue::from_static("CONSENT=YES+cb"));
         headers.insert(
             reqwest::header::USER_AGENT,
-            HeaderValue::from_str(&client.user_agent)
-                .map_err(|error| Error::Other(format!("Invalid YouTube WEB user agent: {error}")))?,
+            HeaderValue::from_str(&client.user_agent).map_err(|error| {
+                Error::Other(format!("Invalid YouTube WEB user agent: {error}"))
+            })?,
         );
 
         let watch_url = format!("{YOUTUBE_WEB_ORIGIN}/watch?v={video_id}");
-        let html = self.http.get(&watch_url).headers(headers)
-            .timeout(Duration::from_secs(15)).send().await?
-            .error_for_status()?.text().await?;
+        let html = self
+            .http
+            .get(&watch_url)
+            .headers(headers)
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
 
-        let api_key = extract_youtube_config_string(&html, "INNERTUBE_API_KEY")
-            .ok_or_else(|| Error::Other("YouTube WEB API key was not exposed by the watch page".into()))?;
-        let client_version = extract_youtube_config_string(&html, "INNERTUBE_CONTEXT_CLIENT_VERSION")
-            .unwrap_or_else(|| client.client_version.clone());
+        let api_key =
+            extract_youtube_config_string(&html, "INNERTUBE_API_KEY").ok_or_else(|| {
+                Error::Other("YouTube WEB API key was not exposed by the watch page".into())
+            })?;
+        let client_version =
+            extract_youtube_config_string(&html, "INNERTUBE_CONTEXT_CLIENT_VERSION")
+                .unwrap_or_else(|| client.client_version.clone());
         // Some server-rendered variants omit VISITOR_DATA; the reference WEB client accepts empty.
         let visitor_data = extract_youtube_config_string(&html, "VISITOR_DATA").unwrap_or_default();
 
@@ -782,13 +797,20 @@ impl InnerTube {
 
         let mut delay = Duration::from_millis(500);
         for attempt in 1..=3 {
-            let response = self.http.post(&url).headers(headers.clone()).body(body.clone())
-                .timeout(Duration::from_secs(15)).send().await
+            let response = self
+                .http
+                .post(&url)
+                .headers(headers.clone())
+                .body(body.clone())
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
                 .and_then(|response| response.error_for_status());
             match response {
                 Ok(response) => return Ok(response.json().await?),
-                Err(error) if attempt < 3
-                    && (error.is_timeout() || error.is_connect() || error.is_request()) =>
+                Err(error)
+                    if attempt < 3
+                        && (error.is_timeout() || error.is_connect() || error.is_request()) =>
                 {
                     tracing::debug!(attempt, error = %error, "retrying anonymous YouTube WEB heatmap request");
                     tokio::time::sleep(delay).await;
@@ -1721,16 +1743,28 @@ mod tests {
               });
             </script>
         "#;
-        assert_eq!(extract_youtube_config_string(html, "INNERTUBE_API_KEY").as_deref(), Some("AIza-test_key"));
-        assert_eq!(extract_youtube_config_string(html, "INNERTUBE_CONTEXT_CLIENT_VERSION").as_deref(), Some("2.20261231.00.00"));
-        assert_eq!(extract_youtube_config_string(html, "VISITOR_DATA").as_deref(), Some("Cgt-anonymous-visitor"));
+        assert_eq!(
+            extract_youtube_config_string(html, "INNERTUBE_API_KEY").as_deref(),
+            Some("AIza-test_key")
+        );
+        assert_eq!(
+            extract_youtube_config_string(html, "INNERTUBE_CONTEXT_CLIENT_VERSION").as_deref(),
+            Some("2.20261231.00.00")
+        );
+        assert_eq!(
+            extract_youtube_config_string(html, "VISITOR_DATA").as_deref(),
+            Some("Cgt-anonymous-visitor")
+        );
         assert_eq!(extract_youtube_config_string(html, "MISSING"), None);
     }
 
     #[test]
     fn parses_escaped_watch_page_configuration_strings() {
         let html = r#"<script>{"VISITOR_DATA":"Cgt\u002dvisitor"}</script>"#;
-        assert_eq!(extract_youtube_config_string(html, "VISITOR_DATA").as_deref(), Some("Cgt-visitor"));
+        assert_eq!(
+            extract_youtube_config_string(html, "VISITOR_DATA").as_deref(),
+            Some("Cgt-visitor")
+        );
     }
 
     #[test]
