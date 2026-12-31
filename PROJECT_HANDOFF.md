@@ -1190,3 +1190,53 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - A ação fica junto ao Play/Pause na barra principal e no Theater, não desloca os controles, some após uso ou ao chegar perto do alvo e fica oculta durante a barra de seleção múltipla.
 - A preferência pode ser desativada, entra no backup e tem rótulos em inglês e PT-BR.
 - **Ainda não declarar a Etapa 6 concluída:** faltam CI verde no HEAD atual, validação de resposta real do YouTube e regressões de interface/seek no Windows. Não publicar Setup nem pedir teste antes disso.
+
+
+
+---
+
+### 2026-12-31 — Best Part: alvo do seek, limites e validação do CI
+
+**Estado do repositório**
+- Fork: `mYagoSec/limusic`.
+- Branch de trabalho: `work/continuity-handoff`.
+- Commit de código validado nesta rodada: `50d73d53c773bde2b64850f455f787197d9e184d`.
+- PR #1 permanece aberto como Draft, com destino a `dev`. Nenhum merge foi realizado.
+- A atualização deste registro é documental; ela não altera o código coberto pelo commit acima.
+
+**Commits desta unidade**
+- `09bc7a9012749ab5df475375ac269db8df3130ba` — formatação Rust em `native/src/model.rs`, `native/src/ui/bar.rs` e `native/src/ui/theater.rs`, necessária para remover o erro de `cargo fmt --check (native)` no Windows.
+- `31bd763c786986a8ec8bd17e50db909a519adc97` — corrige o alvo final do Best Part e adiciona os limites temporais.
+- `50d73d53c773bde2b64850f455f787197d9e184d` — aplica exatamente a quebra de linha exigida pelo `rustfmt` em `crates/innertube/src/models/heatmap.rs`; nenhuma lógica foi alterada nesse commit.
+
+**Implementação funcional**
+- Arquivo funcional: `crates/innertube/src/models/heatmap.rs`.
+- O cálculo de pico permanece compatível com a referência BitChord: identifica o centro do intervalo de amostra selecionado e aplica a antecipação de 800 ms usada pela prévia original. O alvo enviado à UI é, portanto, centro do pico menos 0,8 s; não é o início bruto do marcador.
+- Rejeita o alvo quando fica antes de 20 s ou quando está a 10 s ou menos do final da faixa. Assim, só aceita alvos com pelo menos 20 s e mais de 10 s restantes.
+- Mantidos o limiar de pico, suavização, baseline isotônica, descarte dos quatro últimos segmentos e comportamento de ausência de pico.
+- Adicionados/ajustados testes para os valores sintéticos de Mr. Brightside (57,85 s) e Strobe (399,2 s), além de casos recusados antes de 20 s e dentro da guarda final de 10 s.
+- Não foram adicionadas dependências, alterados arquivos Cargo, nem modificadas as rotas de rede, o cache, o transporte de áudio, GPUI, libmpv, UI, fila ou LoopPlayer.
+
+**Validação automatizada — commit de código `50d73d5`**
+- Workflow `Checks`, execução `52945133887`: **concluído com sucesso**.
+  - `cargo fmt --all --check`: passou.
+  - Scripts auxiliares do repositório: passaram.
+  - `cargo test --all`: passou. No conjunto `limusic-core`, 525 passaram e 13 foram ignorados; nenhum falhou. Os demais conjuntos da suíte também terminaram sem falhas.
+  - `cargo check -p player --examples`: passou.
+  - `cargo clippy --all-targets`: passou; o workspace ainda emite avisos preexistentes. O aviso de `std::iter::repeat(...).take(...)` em `heatmap.rs` já existia no snapshot anterior e não foi introduzido nem alterado nesta unidade.
+- Workflow `Native app`, execução `52945133767`: **em andamento no momento deste registro**.
+  - Já passaram: preparação MSVC/libmpv, `cargo fmt --all --check (engine)`, scripts auxiliares, `cargo test --all (engine)`, `cargo check -p player --examples`, build do diagnóstico LoopPlayer, smoke MP4 local em software renderer, `cargo clippy --all-targets (engine)` e `cargo fmt --check (native)`.
+  - A etapa atual é `cargo test (native)`. Testes de karaoke, builds nativos, verificação da tabela de importação, empacotamento e smoke do Setup ainda não devem ser declarados aprovados.
+- A falha anterior de Native app no commit `7d35e3d` era `cargo fmt --check (native)` nos três arquivos listados acima. A tentativa no commit `31bd763` parou apenas em `cargo fmt --all --check` de engine por uma quebra de linha; esse formato foi corrigido no commit `50d73d5`. As duas falhas foram isoladas de testes de comportamento, que foram executados com sucesso na rodada `Checks` atual.
+
+**Pendências — não declarar a Etapa 6 concluída**
+- Aguardar o resultado final do workflow `Native app` `52945133767`, principalmente testes nativos/karaoke e os builds/empacotamento Windows.
+- Validar respostas reais do endpoint WEB em 50 faixas (áudio e vídeo), conforme gate V9. Os testes sintéticos não substituem essa amostra.
+- Executar validação visual e funcional no Windows físico: alinhamento do pill com Play/Pause, matriz de larguras/escala descrita em `PROJECT_DIRECTION_1.md`, seek real, hover, ocultação após uso e regressões de Theater.
+- Os gates físicos do LoopPlayer continuam pendentes: V1/V2, GPU/hwdec, sessão prolongada, memória e 100 trocas. O smoke MP4 de CI usa software renderer e não aprova esses gates.
+- Não publicar Setup nem pedir validação do usuário antes da conclusão dos gates automatizados e da preparação do pacote; não fazer merge do PR sem aprovação explícita.
+
+**Próxima retomada**
+1. Conferir o resultado final do workflow `Native app` `52945133767` no commit `50d73d5`.
+2. Corrigir qualquer falha nova antes de avançar.
+3. Com CI nativo verde, preparar a validação real do Best Part (V9) e a matriz manual de UI/seek no Windows. Manter a Etapa 6 aberta até essas validações terminarem.
