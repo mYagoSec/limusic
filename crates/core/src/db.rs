@@ -192,6 +192,7 @@ impl Db {
             -- Network errors are never written here; those can be retried on the next play.
             CREATE TABLE IF NOT EXISTS song_moments (
                 video_id       TEXT PRIMARY KEY,
+                duration_secs  REAL NOT NULL,
                 target_seconds REAL,
                 fetched_at     INTEGER NOT NULL
             );
@@ -520,20 +521,32 @@ impl Db {
 
     /// A cached most-replayed point: outer None means absent/expired; inner None means a
     /// successful lookup found no usable peak. Positive results live 30 days, misses 7.
-    pub fn cached_best_part(&self, video_id: &str, now: i64) -> Option<Option<f64>> {
+    pub fn cached_best_part(
+        &self,
+        video_id: &str,
+        expected_duration_secs: f64,
+        now: i64,
+    ) -> Option<Option<f64>> {
         const HIT_TTL: i64 = 30 * 24 * 60 * 60;
         const MISS_TTL: i64 = 7 * 24 * 60 * 60;
         let conn = self.0.lock().unwrap();
-        let row: Option<(Option<f64>, i64)> = conn
+        let row: Option<(Option<f64>, f64, i64)> = conn
             .query_row(
-                "SELECT target_seconds, fetched_at FROM song_moments WHERE video_id = ?1",
+                "SELECT target_seconds, duration_secs, fetched_at
+                 FROM song_moments WHERE video_id = ?1",
                 [video_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .ok()
             .flatten();
-        let Some((target, fetched_at)) = row else { return None };
+        let Some((target, cached_duration_secs, fetched_at)) = row else { return None };
+        let tolerance = 5.0_f64.max(expected_duration_secs * 0.05);
+        if !cached_duration_secs.is_finite()
+            || (cached_duration_secs - expected_duration_secs).abs() > tolerance
+        {
+            return None;
+        }
         let ttl = if target.is_some() { HIT_TTL } else { MISS_TTL };
         if now.saturating_sub(fetched_at) <= ttl {
             Some(target)
@@ -544,7 +557,16 @@ impl Db {
     }
 
     /// Store only successful responses; keep the cache bounded even for long-running sessions.
-    pub fn store_best_part(&self, video_id: &str, target_seconds: Option<f64>, now: i64) {
+    pub fn store_best_part(
+        &self,
+        video_id: &str,
+        duration_secs: f64,
+        target_seconds: Option<f64>,
+        now: i64,
+    ) {
+        if !duration_secs.is_finite() || duration_secs <= 0.0 {
+            return;
+        }
         let conn = self.0.lock().unwrap();
         // Serialize with setting writes: a private session or a disabled feature must never
         // write a new listening-derived cache entry, even if its network response arrives late.
@@ -562,12 +584,13 @@ impl Db {
             return;
         }
         let _ = conn.execute(
-            "INSERT INTO song_moments(video_id, target_seconds, fetched_at)
-             VALUES(?1, ?2, ?3)
+            "INSERT INTO song_moments(video_id, duration_secs, target_seconds, fetched_at)
+             VALUES(?1, ?2, ?3, ?4)
              ON CONFLICT(video_id) DO UPDATE SET
+                 duration_secs = excluded.duration_secs,
                  target_seconds = excluded.target_seconds,
                  fetched_at = excluded.fetched_at",
-            rusqlite::params![video_id, target_seconds, now],
+            rusqlite::params![video_id, duration_secs, target_seconds, now],
         );
         let _ = conn.execute(
             "DELETE FROM song_moments
@@ -2147,25 +2170,32 @@ mod tests {
     fn best_part_cache_is_not_written_during_private_session_or_when_disabled() {
         let d = db();
         d.set_setting(PRIVATE_KEY, "true");
-        d.store_best_part("private", Some(58.0), 1_000);
+        d.store_best_part("private", 230.0, Some(58.0), 1_000);
         assert_eq!(d.cached_best_part("private", 1_000), None);
 
         d.set_setting(PRIVATE_KEY, "false");
         d.set_setting("best_part", "false");
-        d.store_best_part("disabled", Some(58.0), 1_000);
+        d.store_best_part("disabled", 230.0, Some(58.0), 1_000);
         assert_eq!(d.cached_best_part("disabled", 1_000), None);
     }
 
     #[test]
     fn best_part_cache_uses_different_hit_and_miss_ttls() {
         let d = db();
-        d.store_best_part("hit", Some(57.8), 1_000);
-        d.store_best_part("miss", None, 1_000);
+        d.store_best_part("hit", 230.0, Some(57.8), 1_000);
+        d.store_best_part("miss", 230.0, None, 1_000);
 
-        assert_eq!(d.cached_best_part("hit", 1_000 + 30 * 24 * 60 * 60), Some(Some(57.8)));
-        assert_eq!(d.cached_best_part("miss", 1_000 + 7 * 24 * 60 * 60), Some(None));
-        assert_eq!(d.cached_best_part("hit", 1_001 + 30 * 24 * 60 * 60), None);
-        assert_eq!(d.cached_best_part("miss", 1_001 + 7 * 24 * 60 * 60), None);
+        assert_eq!(
+            d.cached_best_part("hit", 230.0, 1_000 + 30 * 24 * 60 * 60),
+            Some(Some(57.8))
+        );
+        assert_eq!(
+            d.cached_best_part("miss", 230.0, 1_000 + 7 * 24 * 60 * 60),
+            Some(None)
+        );
+        assert_eq!(d.cached_best_part("hit", 230.0, 1_001 + 30 * 24 * 60 * 60), None);
+        assert_eq!(d.cached_best_part("miss", 230.0, 1_001 + 7 * 24 * 60 * 60), None);
+        assert_eq!(d.cached_best_part("hit", 300.0, 1_500), None);
     }
 
     fn db() -> Db {

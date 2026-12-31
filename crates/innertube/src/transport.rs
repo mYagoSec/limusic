@@ -656,7 +656,6 @@ impl InnerTube {
         }
     }
 
-    /// POST raw bytes to a path on the same origin that is *not* under `/youtubei`, with this
     /// Read an anonymous endpoint from youtube.com (not music.youtube.com). WEB's most-replayed
     /// graph exists on the watch origin only. This request deliberately sends no cookie, visitor
     /// identifier or account metadata; the normal configured proxy is still respected.

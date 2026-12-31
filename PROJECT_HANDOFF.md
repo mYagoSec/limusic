@@ -1196,3 +1196,4 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - A pílula tem hitbox fixa de 200 × 28 px, centralizada no botão Play/Pause com deslocamento absoluto; apenas a pílula bloqueia interação atrás dela. A janela mini-player continua sem a função.
 - A barra principal agenda o redesenho no fim da janela inicial de 12 segundos mesmo com a música pausada.
 - O Teatro também agenda a atualização ao completar 12 segundos, inclusive se a reprodução for pausada após o botão aparecer.
+- O cache guarda também a duração da versão consultada; um mesmo ID reutilizado com corte/duração diferente não recebe um ponto calculado para outra versão.

@@ -21,12 +21,12 @@ pub async fn best_part(
         return Ok(None);
     }
     let now = now_secs();
-    if let Some(cached) = db.cached_best_part(video_id, now) {
+    if let Some(cached) = db.cached_best_part(video_id, expected_duration_secs, now) {
         return Ok(cached);
     }
 
     let Some(graph) = it.heatmap(client, video_id).await? else {
-        db.store_best_part(video_id, None, now);
+        db.store_best_part(video_id, expected_duration_secs, None, now);
         return Ok(None);
     };
     // The same id can appear in a different cut. Don't poison its cache with metadata that does not
@@ -36,6 +36,6 @@ pub async fn best_part(
     }
 
     let target = graph.best_part_secs;
-    db.store_best_part(video_id, target, now);
+    db.store_best_part(video_id, expected_duration_secs, target, now);
     Ok(target)
 }
