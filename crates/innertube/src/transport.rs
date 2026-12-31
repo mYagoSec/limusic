@@ -672,10 +672,9 @@ impl InnerTube {
 
         let mut headers = HeaderMap::new();
         let mut set = |name: &'static str, value: &str| {
-            if let (Ok(name), Ok(value)) = (
-                HeaderName::from_bytes(name.as_bytes()),
-                HeaderValue::from_str(value),
-            ) {
+            if let (Ok(name), Ok(value)) =
+                (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value))
+            {
                 headers.insert(name, value);
             }
         };

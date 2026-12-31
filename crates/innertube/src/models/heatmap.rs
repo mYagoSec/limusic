@@ -120,9 +120,8 @@ fn peak_seconds(scores: &[f64], duration_secs: f64) -> Option<f64> {
 
     // Ignore the last four samples: a graph that merely rises at the very end is not a replay peak.
     let searchable = values.len().saturating_sub(4);
-    let best = (0..searchable)
-        .map(|i| (i, values[i] - baseline[i]))
-        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let best =
+        (0..searchable).map(|i| (i, values[i] - baseline[i])).max_by(|a, b| a.1.total_cmp(&b.1))?;
     if best.1 < PEAK_MIN {
         return None;
     }
@@ -158,10 +157,8 @@ pub fn parse(value: &Value) -> Option<Heatmap> {
         }
         markers.push(Marker { start_secs, duration_secs, score });
     }
-    let duration_secs = markers
-        .iter()
-        .map(|m| m.start_secs + m.duration_secs)
-        .fold(0.0_f64, f64::max);
+    let duration_secs =
+        markers.iter().map(|m| m.start_secs + m.duration_secs).fold(0.0_f64, f64::max);
     if !duration_secs.is_finite() || duration_secs <= 30.0 {
         return None;
     }
@@ -243,8 +240,7 @@ mod tests {
         let malformed = json!({"macroMarkersListEntity":{"markersList":[{
             "markerType":"MARKER_TYPE_HEATMAP",
             "markers":[{"startMillis":0,"durationMillis":1000}]
-        }]}})
-        ;
+        }]}});
         assert!(parse(&malformed).is_none());
     }
 

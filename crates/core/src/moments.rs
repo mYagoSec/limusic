@@ -2,7 +2,7 @@
 
 use crate::db::{now_secs, Db};
 use innertube::clients::YouTubeClient;
-use innertube::{InnerTube, transport::Error};
+use innertube::{transport::Error, InnerTube};
 
 /// Look up the peak once per video id. Successful misses are cached briefly; network and API
 /// failures are returned without writing anything so a later playback can retry.

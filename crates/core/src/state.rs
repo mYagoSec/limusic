@@ -4442,8 +4442,10 @@ impl AppState {
                 return;
             }
             let Some(client) = me.clients.get("WEB") else { return };
-            let target = match crate::moments::best_part(&me.db, &me.it, client, &video_id, duration)
-                .await
+            let target = match crate::moments::best_part(
+                &me.db, &me.it, client, &video_id, duration,
+            )
+            .await
             {
                 Ok(Some(target)) => target,
                 Ok(None) => return,
