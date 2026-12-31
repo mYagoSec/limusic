@@ -179,6 +179,14 @@ impl Db {
                 value TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS stream_url_cache (
+            -- Most-replayed section per video. A NULL target is a successful negative result.
+            -- Network errors are never written here; those can be retried on the next play.
+            CREATE TABLE IF NOT EXISTS song_moments (
+                video_id       TEXT PRIMARY KEY,
+                target_seconds REAL,
+                fetched_at     INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS song_moments_fetched_at ON song_moments(fetched_at);
                 video_id    TEXT PRIMARY KEY,
                 url         TEXT NOT NULL,
                 itag        INTEGER NOT NULL,
@@ -507,6 +515,53 @@ impl Db {
     /// Private session (D202): while it is on, what plays is kept nowhere and told to no one. Not in
     /// a backup, or restoring one could turn it on unseen.
     pub fn private_session(&self) -> bool {
+
+    /// A cached most-replayed point: outer None means absent/expired; inner None means a
+    /// successful lookup found no usable peak. Positive results live 30 days, misses 7.
+    pub fn cached_best_part(&self, video_id: &str, now: i64) -> Option<Option<f64>> {
+        const HIT_TTL: i64 = 30 * 24 * 60 * 60;
+        const MISS_TTL: i64 = 7 * 24 * 60 * 60;
+        let conn = self.0.lock().unwrap();
+        let row: Option<(Option<f64>, i64)> = conn
+            .query_row(
+                "SELECT target_seconds, fetched_at FROM song_moments WHERE video_id = ?1",
+                [video_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        let Some((target, fetched_at)) = row else { return None };
+        let ttl = if target.is_some() { HIT_TTL } else { MISS_TTL };
+        if now.saturating_sub(fetched_at) <= ttl {
+            Some(target)
+        } else {
+            let _ = conn.execute("DELETE FROM song_moments WHERE video_id = ?1", [video_id]);
+            None
+        }
+    }
+
+    /// Store only successful responses; keep the cache bounded even for long-running sessions.
+    pub fn store_best_part(&self, video_id: &str, target_seconds: Option<f64>, now: i64) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO song_moments(video_id, target_seconds, fetched_at)
+             VALUES(?1, ?2, ?3)
+             ON CONFLICT(video_id) DO UPDATE SET
+                 target_seconds = excluded.target_seconds,
+                 fetched_at = excluded.fetched_at",
+            rusqlite::params![video_id, target_seconds, now],
+        );
+        let _ = conn.execute(
+            "DELETE FROM song_moments
+             WHERE video_id IN (
+                 SELECT video_id FROM song_moments
+                 ORDER BY fetched_at DESC, video_id
+                 LIMIT -1 OFFSET 5000
+             )",
+            [],
+        );
+    }
         self.get_setting(PRIVATE_KEY).as_deref() == Some("true")
     }
 
@@ -2072,6 +2127,18 @@ pub struct LocalPlaylist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn best_part_cache_uses_different_hit_and_miss_ttls() {
+        let d = db();
+        d.store_best_part("hit", Some(57.8), 1_000);
+        d.store_best_part("miss", None, 1_000);
+
+        assert_eq!(d.cached_best_part("hit", 1_000 + 30 * 24 * 60 * 60), Some(Some(57.8)));
+        assert_eq!(d.cached_best_part("miss", 1_000 + 7 * 24 * 60 * 60), Some(None));
+        assert_eq!(d.cached_best_part("hit", 1_001 + 30 * 24 * 60 * 60), None);
+        assert_eq!(d.cached_best_part("miss", 1_001 + 7 * 24 * 60 * 60), None);
+    }
 
     fn db() -> Db {
         Db::open(std::path::Path::new(":memory:")).unwrap()

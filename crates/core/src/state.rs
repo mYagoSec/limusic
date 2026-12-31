@@ -148,6 +148,9 @@ pub struct AppState {
     /// Bumped on every explicit `play`/jump so superseded async resolves discard their result
     /// (cancellation without JoinHandle bookkeeping). context/06 §6.
     generation: AtomicU64,
+    /// Last Best Part lookup started for this queue generation and video id. The lock is held only
+    /// while recording the pair, never over a network request.
+    best_part_request: std::sync::Mutex<Option<(u64, String)>>,
     /// Bumped by the `rate` command. [`Self::refresh_from_next`] samples it before its round trip
     /// and throws the answer away if it moved: a like landing in that ~400 ms window is newer
     /// than what YouTube was asked, and applying the stale reply would flip the heart back.
@@ -1068,6 +1071,7 @@ impl AppState {
             remote_sent: std::sync::Mutex::default(),
             remote_hold: std::sync::Mutex::default(),
             generation: AtomicU64::new(0),
+            best_part_request: std::sync::Mutex::new(None),
             rate_epoch: AtomicU64::new(0),
             comments: std::sync::Mutex::new(innertube::CommentsSession::default()),
             pending_seek: std::sync::Mutex::new(None),
@@ -2896,6 +2900,7 @@ impl AppState {
             self.emit_now_playing(&item, "gapless", false);
             // Same as `start_current`: an autoplay-appended track carries no rating of its own.
             self.refresh_from_next(&item.video_id, gen);
+            self.refresh_best_part(&item.video_id, gen, false);
         }
         self.emit_queue().await;
         self.persist_queue().await; // index advanced without an explicit load → persist it
@@ -3354,6 +3359,7 @@ impl AppState {
         // The rating just emitted is whatever the row was parsed with, which for a search result
         // or a radio track is nothing at all (issue #93). Ask.
         self.refresh_from_next(&item.video_id, gen);
+        self.refresh_best_part(&item.video_id, gen, data.live);
         // We just told mpv to play, but its `pause` flag was already `false`, so no property event
         // will announce it (see `Player::is_playing`). Say so ourselves — otherwise MPRIS and
         // Discord never learn the track started. After `emit_now_playing`, so the new track is the
@@ -4365,6 +4371,109 @@ impl AppState {
     /// started from a linked phone comes without ([`adopt_details`]). A queue played from a
     /// playlist also asks the playlist, which can pair the track differently
     /// ([`Self::refresh_playlist_twins`]).
+    /// Fetch the most-replayed point once a track has actually been heard for five seconds.
+    /// This is detached from playback and guarded both before and after the network request: an
+    /// old song (or its Song/Video counterpart) can never publish a point for the current one.
+    fn refresh_best_part(self: &std::sync::Arc<Self>, video_id: &str, gen: u64, live: bool) {
+        if live
+            || self.db.get_setting("best_part").as_deref() == Some("false")
+            || self.db.private_session()
+            || crate::local::is_local_song(video_id)
+        {
+            return;
+        }
+        {
+            let mut requested = self.best_part_request.lock().unwrap();
+            let key = (gen, video_id.to_owned());
+            if requested.as_ref() == Some(&key) {
+                return;
+            }
+            *requested = Some(key);
+        }
+
+        let me = self.clone();
+        let video_id = video_id.to_owned();
+        crate::rt::spawn(async move {
+            // A guest has no independent seek control; remote-device playback is likewise left
+            // alone rather than showing a control for a queue this desktop does not own.
+            if me.showing_remote() || me.lt.is_guest().await {
+                return;
+            }
+
+            let poll = Duration::from_millis(250);
+            let deadline = std::time::Instant::now() + Duration::from_secs(300);
+            let mut heard = Duration::ZERO;
+            loop {
+                if me.generation.load(Ordering::SeqCst) != gen {
+                    return;
+                }
+                let Some(current) = me
+                    .current_item()
+                    .await
+                    .filter(|item| item.video_id == video_id && !item.is_episode)
+                else {
+                    return;
+                };
+                let _ = current;
+                if me.is_playing.load(Ordering::SeqCst) {
+                    heard += poll;
+                }
+                if heard >= Duration::from_secs(5) {
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return;
+                }
+                tokio::time::sleep(poll).await;
+            }
+
+            if me.generation.load(Ordering::SeqCst) != gen || me.showing_remote() {
+                return;
+            }
+            let Some(item) = me
+                .current_item()
+                .await
+                .filter(|item| item.video_id == video_id && !item.is_episode)
+            else {
+                return;
+            };
+            let duration = row_secs(&item);
+            if !duration.is_finite() || duration < 30.0 {
+                return;
+            }
+            let Some(client) = me.clients.get("WEB") else { return };
+            let target = match crate::moments::best_part(&me.db, &me.it, client, &video_id, duration)
+                .await
+            {
+                Ok(Some(target)) => target,
+                Ok(None) => return,
+                Err(error) => {
+                    tracing::debug!(%error, video_id, "Best Part heatmap lookup failed; not caching");
+                    return;
+                }
+            };
+
+            // Re-check the queue identity as well as the generation. Song/Video can change the
+            // video id without representing a new user-selected queue generation.
+            if me.generation.load(Ordering::SeqCst) != gen || me.showing_remote() {
+                return;
+            }
+            let Some(current) = me.current_item().await else { return };
+            if current.video_id != video_id || current.is_episode {
+                return;
+            }
+            // The answer can arrive after the listener has already reached the point. In that
+            // case no button is useful and, more importantly, it must not reappear behind them.
+            if (me.current_position() - target).abs() <= 3.0 {
+                return;
+            }
+            let _ = me.app.emit(
+                "best-part",
+                serde_json::json!({ "videoId": video_id, "targetSeconds": target }),
+            );
+        });
+    }
+
     fn refresh_from_next(self: &std::sync::Arc<Self>, video_id: &str, gen: u64) {
         // Signed out there is no rating to be wrong about and no twin to learn (signed-out `/next`
         // never wraps a row), and a local file is not a videoId YouTube has ever heard of.

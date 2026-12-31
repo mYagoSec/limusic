@@ -790,6 +790,8 @@ pub struct Chrome {
     wheel: Pixels,
     /// Karaoke's dot, as last drawn.
     karaoke_dot: super::karaoke::Dot,
+    /// Pointer inside the Theater seek row; Best Part remains available while it is inspected.
+    seek_hovered: bool,
     _minute: Task<()>,
     /// Material You's seek line (D130), white at the rest over a video.
     wave: Entity<super::wave::Wave>,
@@ -875,6 +877,7 @@ impl Chrome {
             up_next: None,
             wheel: px(0.),
             karaoke_dot: super::karaoke::Dot::Off,
+            seek_hovered: false,
             _minute: minute,
             wave,
         }
@@ -1117,6 +1120,10 @@ impl Render for Chrome {
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
+                .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    this.seek_hovered = *on;
+                    cx.notify();
+                }))
                 // Fixed slots for the times, or the row twitches as they tick (#463).
                 .child(div().w(px(44.)).flex_none().text_right().child(clock(position)))
                 .child(if crate::theme::extra(cx).material {
@@ -1232,6 +1239,46 @@ impl Render for Chrome {
             window,
             cx,
         );
+        let best_part = pb.best_part.filter(|target| {
+            let fresh = pb.best_part_at.is_some_and(|at| at.elapsed() < Duration::from_secs(12));
+            let near = (pb.song_secs() - *target).abs() <= 3.0;
+            !near && (fresh || self.seek_hovered)
+        });
+        let play_box = if g.short { 48. } else { 64. };
+        let play_control = div()
+            .relative()
+            .flex_none()
+            .mx_1()
+            .child(
+                round(
+                    "theater-toggle",
+                    if playing { "PauseIcon" } else { "PlayIcon" },
+                    if g.short { 24. } else { 28. },
+                    play_box,
+                    t(if playing { "player.pause" } else { "player.play" }),
+                    fg,
+                    cx,
+                    call(|st| Box::pin(async move { st.resume_or_toggle().await })),
+                )
+                .primary()
+                .squeeze(Some((px(motion::lerp(32., 18., m3_playing)), px(14.)))),
+            )
+            .children(best_part.map(|target| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(play_box + 8.))
+                    .flex()
+                    .justify_center()
+                    .child(super::best_part::pill(
+                        self.state.clone(),
+                        target,
+                        primary,
+                        theme.primary_foreground,
+                    ))
+            }));
+
         let transport = div()
             .flex_none()
             .flex()
@@ -1249,21 +1296,7 @@ impl Render for Chrome {
                 call(|st| Box::pin(async move { st.prev_in_queue().await })),
             ))
             .children(back)
-            .child(
-                round(
-                    "theater-toggle",
-                    if playing { "PauseIcon" } else { "PlayIcon" },
-                    if g.short { 24. } else { 28. },
-                    if g.short { 48. } else { 64. },
-                    t(if playing { "player.pause" } else { "player.play" }),
-                    fg,
-                    cx,
-                    call(|st| Box::pin(async move { st.resume_or_toggle().await })),
-                )
-                .primary()
-                .squeeze(Some((px(motion::lerp(32., 18., m3_playing)), px(14.))))
-                .mx_1(),
-            )
+            .child(play_control)
             .children(forward)
             .child(round(
                 "theater-next",

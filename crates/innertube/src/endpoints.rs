@@ -19,6 +19,7 @@ use crate::models::browse::{
 use crate::models::comment_write::WriteCommand;
 use crate::models::comments::{self, CommentReplies, CommentsPage};
 use crate::models::context::Context;
+use crate::models::heatmap::{self, Heatmap};
 use crate::models::lyrics::{self, PlainLyrics, TimedLyricLine};
 use crate::models::metadata::{
     self, AccountIdentity, AccountInfo, NextResult, Rating, SearchResult, SongItem,
@@ -343,6 +344,24 @@ impl InnerTube {
     /// What the uploader wrote under `video_id`. `client` is the WEB client: this is YouTube's own
     /// watch page, YouTube Music's `next` and `/player` carry none of it (live-checked 2026-12-27,
     /// 95 KB). Anonymous: nothing in it is the account's.
+    /// Anonymous `/next` metadata for the most-replayed heatmap. No cookie, account identity,
+    /// or watch-history attribution is sent; a denied or missing graph is an ordinary miss.
+    pub async fn heatmap(
+        &self,
+        client: &YouTubeClient,
+        video_id: &str,
+    ) -> Result<Option<Heatmap>, Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Body<'a> {
+            context: Context,
+            video_id: &'a str,
+        }
+        let body = Body { context: self.context_anonymous(client), video_id };
+        let value = self.post_no_heal("next", client, &body, false).await?;
+        Ok(heatmap::parse(&value))
+    }
+
     pub async fn description(
         &self,
         client: &YouTubeClient,

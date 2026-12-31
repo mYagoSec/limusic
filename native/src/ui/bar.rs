@@ -602,7 +602,7 @@ pub struct SeekRow {
     /// A thumb is held: the clock leaves it alone until it is let go, or it would pull it back to
     /// where the song is.
     pub(super) seeking: bool,
-    hovered: bool,
+    pub(super) hovered: bool,
     /// The seek fill's clock while the song plays (D72): mpv's position comes about four times a
     /// second, and a fill that waited for it moved in visible hops.
     coast: Option<Task<()>>,
@@ -1184,6 +1184,30 @@ impl Render for PlayerBar {
                         .when(playing_t > 0., |d| d.child(glyph("PauseIcon", playing_t))),
                 ),
         );
+        let best_part = pb.best_part.filter(|target| {
+            let fresh = pb.best_part_at.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(12));
+            let near = (pb.song_secs() - *target).abs() <= 3.0;
+            !near && (fresh || self.seek_row.read(cx).hovered)
+        });
+        let toggle = div()
+            .relative()
+            .flex_none()
+            .child(toggle)
+            .children(best_part.map(|target| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(PLAY + 8.))
+                    .flex()
+                    .justify_center()
+                    .child(super::best_part::pill(
+                        self.state.clone(),
+                        target,
+                        primary,
+                        on_primary,
+                    ))
+            }));
         let next = hint(
             "next",
             t("player.next"),

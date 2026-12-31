@@ -14,6 +14,7 @@ mod artists;
 mod autoscroll;
 mod backup;
 mod bar;
+mod best_part;
 mod bell;
 mod cards;
 pub mod carry;

@@ -1179,3 +1179,13 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - O smoke do instalador analisa o script instalado com o parser do PowerShell, inicia o executável diagnóstico com `--help` e executa dois processos de teste com o mesmo nome para provar que o comando Kill encerra apenas o processo no caminho do fork.
 - No Setup interativo, uma página condicional detecta o processo principal ainda em execução e apresenta o botão explícito **Kill Limusic and continue**. O clique identifica o executável pelo caminho completo via WMI/CIM e encerra somente seu PID e árvore com TaskKill, preservando qualquer aplicação upstream com o mesmo nome de arquivo; a página só permite avançar quando o executável deixa de estar bloqueado. No modo silencioso, o instalador não mata o processo automaticamente: mantém a espera limitada existente.
 - Essas verificações automatizadas não substituem a execução no Windows físico. V1/V2, a sessão de 60 minutos, as 100 trocas e as regressões do vídeo musical permanecem pendentes.
+
+
+## Best Part — implementação em andamento
+- Adicionada a consulta anônima do heatmap de `/next` pelo cliente WEB, sem cookie, identidade ou registro no histórico.
+- Parser tolerante a wrappers de `macroMarkersListEntity`, com curva suavizada, baseline não crescente (PAVA), corte de subida final e validação de duração.
+- Cache SQLite limitado a 5.000 registros: acerto por 30 dias, ausência de pico/heatmap por 7 dias; erros de rede/servidor não são cacheados. Duração incompatível não contamina o cache.
+- Consulta só depois de cinco segundos efetivamente em reprodução; uma por id/geração, com descarte se a faixa/geração mudar. Arquivos locais, podcasts, transmissões ao vivo, sessão privada, convidados Listen Together e reprodução remota não recebem a ação.
+- Botão flutuante sobre Play/Pause na barra principal e no Teatro; não participa do layout. Some após uso ou quando a reprodução chega a três segundos do alvo. O seek reutiliza `AppState::user_seek`, sem contar o trecho pulado como tempo ouvido.
+- Preferência `best_part` incluída nas configurações, busca de configurações, backup e catálogo inglês/PT-BR.
+- **Ainda não declarar a Etapa 6 concluída:** CI e validações de layout/seek em Windows precisam passar. Permanecem pendentes os testes físicos de alinhamento em 640–2560 px, zoom/escalas, troca Song/Video, dispositivo vinculado, velocidade e regressão de scrobbling.

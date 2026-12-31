@@ -110,6 +110,7 @@
 	},
 	"player": {
 		"play": "Tocar",
+		"best_part": "Melhor parte",
 		"pause": "Pausar",
 		"next": "Próxima",
 		"previous": "Anterior",
@@ -660,6 +661,8 @@
 			"lastfm_primary_strict_hint": "\"Future & Metro Boomin\" é registrado como \"Future\". Duplas com \"&\" no nome também são encurtadas.",
 			"crossfade": "Crossfade",
 			"crossfade_hint": "Faz o final de cada faixa entrar suavemente no início da próxima. Durante a sobreposição das faixas, executa um segundo decodificador de áudio, o que consome um pouco mais de memória.",
+		"best_part": "Melhor parte",
+		"best_part_hint": "Pule direto para o trecho que as pessoas mais repetem.",
 			"crossfade_duration": "Duração do crossfade",
 			"crossfade_duration_hint": "Quanto tempo dura a sobreposição. Faixas curtas têm um fade mais curto, para que um fade nunca comece antes que o anterior tenha terminado.",
 			"crossfade_seconds": "{secs}s",
