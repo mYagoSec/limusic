@@ -261,7 +261,7 @@ mod tests {
     fn reads_the_modern_player_bar_markers_map_heatmap() {
         let legacy = curve(230.0, Some(25), false);
         let markers = legacy
-            .pointer("/frameworkUpdates/entityBatchUpdate/mutations/0/payload/macroMarkersListEntity/markersList/0/markers")
+            .pointer("/frameworkUpdates/entityBatchUpdate/mutations/0/payload/macroMarkersListEntity/markersList/markers")
             .unwrap()
             .as_array()
             .unwrap();
