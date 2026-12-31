@@ -2185,14 +2185,8 @@ mod tests {
         d.store_best_part("hit", 230.0, Some(57.8), 1_000);
         d.store_best_part("miss", 230.0, None, 1_000);
 
-        assert_eq!(
-            d.cached_best_part("hit", 230.0, 1_000 + 30 * 24 * 60 * 60),
-            Some(Some(57.8))
-        );
-        assert_eq!(
-            d.cached_best_part("miss", 230.0, 1_000 + 7 * 24 * 60 * 60),
-            Some(None)
-        );
+        assert_eq!(d.cached_best_part("hit", 230.0, 1_000 + 30 * 24 * 60 * 60), Some(Some(57.8)));
+        assert_eq!(d.cached_best_part("miss", 230.0, 1_000 + 7 * 24 * 60 * 60), Some(None));
         assert_eq!(d.cached_best_part("hit", 230.0, 1_001 + 30 * 24 * 60 * 60), None);
         assert_eq!(d.cached_best_part("miss", 230.0, 1_001 + 7 * 24 * 60 * 60), None);
         assert_eq!(d.cached_best_part("hit", 300.0, 1_500), None);
