@@ -35,14 +35,3 @@ pub async fn best_part(
     db.store_best_part(video_id, target, now);
     Ok(target)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unusable_durations_do_not_enter_the_cache_or_network_path() {
-        assert!(30.0_f64.is_finite());
-        assert!(0.0_f64 < 30.0);
-    }
-}

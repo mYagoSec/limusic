@@ -99,7 +99,7 @@ fn non_increasing_fit(values: &[f64]) -> Vec<f64> {
     }
     let mut fitted = Vec::with_capacity(values.len());
     for (mean, weight) in blocks {
-        fitted.extend(std::iter::repeat_n(mean, weight));
+        fitted.extend(std::iter::repeat(mean).take(weight));
     }
     fitted
 }
