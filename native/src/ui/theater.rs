@@ -816,7 +816,7 @@ impl Chrome {
         };
         cx.observe(&models.playback, |this, playback, cx| {
             this.art_wave(cx);
-            let best_part_at = playback.best_part_at;
+            let best_part_at = playback.read(cx).best_part_at;
             if best_part_at != this.best_part_timer_at {
                 this.best_part_timer_at = best_part_at;
                 this.best_part_task = best_part_at.and_then(|at| {
