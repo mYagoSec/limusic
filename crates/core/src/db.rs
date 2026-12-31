@@ -2171,12 +2171,12 @@ mod tests {
         let d = db();
         d.set_setting(PRIVATE_KEY, "true");
         d.store_best_part("private", 230.0, Some(58.0), 1_000);
-        assert_eq!(d.cached_best_part("private", 1_000), None);
+        assert_eq!(d.cached_best_part("private", 230.0, 1_000), None);
 
         d.set_setting(PRIVATE_KEY, "false");
         d.set_setting("best_part", "false");
         d.store_best_part("disabled", 230.0, Some(58.0), 1_000);
-        assert_eq!(d.cached_best_part("disabled", 1_000), None);
+        assert_eq!(d.cached_best_part("disabled", 230.0, 1_000), None);
     }
 
     #[test]
