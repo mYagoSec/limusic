@@ -1202,3 +1202,9 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 ### Best Part — compatibilidade e sobreposição
 - O parser aceita os dois formatos de heatmap do YouTube: `markersMap[].value.heatmap.heatmapRenderer.heatMarkers[]` e o fallback `frameworkUpdates...macroMarkersListEntity`, com teste unitário para a rota atual.
 - O botão fica oculto enquanto a barra flutuante de seleção múltipla está visível; os temporizadores da barra principal e do Teatro mantêm o redesenho no limite de 12 segundos.
+
+
+### Best Part — WEB bootstrap
+- A consulta usa o `INNERTUBE_API_KEY`, a versão WEB e o `VISITOR_DATA` público extraídos de `youtube.com/watch`, com cache apenas em memória por 30 minutos.
+- O POST `youtube.com/youtubei/v1/next` envia apenas o consentimento público e `VISITOR_DATA`; não lê nem envia cookie de login, SAPISIDHASH, identificadores de conta/canal ou credenciais do webview. O cliente HTTP não mantém cookie jar e os headers são explícitos.
+- O caminho respeita o proxy configurado no app. Os dados de bootstrap não são persistidos em SQLite, logs ou preferências.

@@ -20,6 +20,36 @@ pub const REFERER: &str = "https://music.youtube.com/";
 const YOUTUBE_WEB_BASE_URL: &str = "https://www.youtube.com/youtubei/v1/";
 const YOUTUBE_WEB_ORIGIN: &str = "https://www.youtube.com";
 const YOUTUBE_WEB_REFERER: &str = "https://www.youtube.com/";
+
+#[derive(Clone)]
+struct YoutubeWebContext {
+    api_key: String,
+    client_version: String,
+    visitor_data: String,
+}
+
+fn extract_youtube_config_string(html: &str, key: &str) -> Option<String> {
+    let marker = format!("\"{key}\"");
+    let (_, value) = html.split_once(&marker)?;
+    let (_, value) = value.split_once(':')?;
+    let value = value.trim_start();
+    if !value.starts_with('"') {
+        return None;
+    }
+    let mut escaped = false;
+    for (index, character) in value.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match character {
+            '\\' => escaped = true,
+            '"' => return serde_json::from_str(&value[..=index]).ok(),
+            _ => {}
+        }
+    }
+    None
+}
 pub const SW_JS_DATA_URL: &str = "https://music.youtube.com/sw.js_data";
 const FRONT_PAGE_URL: &str = "https://music.youtube.com/";
 
@@ -271,6 +301,8 @@ pub struct InnerTube {
     /// What [`InnerTube::music_offered`] last came to, and when. Held while it asks, so songs failing
     /// together share one request.
     offered: Arc<Mutex<Option<(Instant, Option<bool>)>>>,
+    /// Public WEB bootstrap cached in memory only; never persisted or mixed with signed-in state.
+    web_context_cache: Arc<Mutex<Option<(Instant, YoutubeWebContext)>>>,
 }
 
 impl InnerTube {
@@ -299,6 +331,7 @@ impl InnerTube {
             cookie_changed: Arc::new(Notify::new()),
             base_url: BASE_URL.to_owned(),
             offered: Arc::default(),
+            web_context_cache: Arc::default(),
         })
     }
 
@@ -656,18 +689,77 @@ impl InnerTube {
         }
     }
 
-    /// Read an anonymous endpoint from youtube.com (not music.youtube.com). WEB's most-replayed
-    /// graph exists on the watch origin only. This request deliberately sends no cookie, visitor
-    /// identifier or account metadata; the normal configured proxy is still respected.
-    pub(crate) async fn post_youtube_web<B: Serialize>(
+    /// Fetch public ytcfg values from the watch page. Only the anonymous consent cookie is
+    /// sent; the visitor token returned here is not a signed-in account credential.
+    async fn youtube_web_context(
         &self,
-        path: &str,
+        video_id: &str,
         client: &YouTubeClient,
-        body: &B,
+    ) -> Result<YoutubeWebContext, Error> {
+        const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+        if video_id.len() != 11
+            || !video_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(Error::Other("Invalid YouTube video ID for heatmap lookup".into()));
+        }
+
+        {
+            let cache = self.web_context_cache.lock().await;
+            if let Some((loaded_at, context)) = cache.as_ref() {
+                if loaded_at.elapsed() < CACHE_TTL {
+                    return Ok(context.clone());
+                }
+            }
+        }
+
+        let mut headers = HeaderMap::new();
+        headers.insert(reqwest::header::ACCEPT, HeaderValue::from_static(
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        ));
+        headers.insert(reqwest::header::ACCEPT_LANGUAGE, HeaderValue::from_static("en-US,en;q=0.9"));
+        headers.insert(reqwest::header::COOKIE, HeaderValue::from_static("CONSENT=YES+cb"));
+        headers.insert(
+            reqwest::header::USER_AGENT,
+            HeaderValue::from_str(&client.user_agent)
+                .map_err(|error| Error::Other(format!("Invalid YouTube WEB user agent: {error}")))?,
+        );
+
+        let watch_url = format!("{YOUTUBE_WEB_ORIGIN}/watch?v={video_id}");
+        let html = self.http.get(&watch_url).headers(headers)
+            .timeout(Duration::from_secs(15)).send().await?
+            .error_for_status()?.text().await?;
+
+        let api_key = extract_youtube_config_string(&html, "INNERTUBE_API_KEY")
+            .ok_or_else(|| Error::Other("YouTube WEB API key was not exposed by the watch page".into()))?;
+        let client_version = extract_youtube_config_string(&html, "INNERTUBE_CONTEXT_CLIENT_VERSION")
+            .unwrap_or_else(|| client.client_version.clone());
+        // Some server-rendered variants omit VISITOR_DATA; the reference WEB client accepts empty.
+        let visitor_data = extract_youtube_config_string(&html, "VISITOR_DATA").unwrap_or_default();
+
+        let context = YoutubeWebContext { api_key, client_version, visitor_data };
+        *self.web_context_cache.lock().await = Some((Instant::now(), context.clone()));
+        Ok(context)
+    }
+
+    /// Fetch the most-replayed graph through youtube.com's anonymous WEB /next endpoint.
+    /// Only public CONSENT/VISITOR_DATA bootstrap is sent, never signed-in cookies, SAPISIDHASH,
+    /// account/channel identifiers or embedded webview credentials.
+    pub(crate) async fn post_youtube_web(
+        &self,
+        video_id: &str,
+        client: &YouTubeClient,
     ) -> Result<serde_json::Value, Error> {
-        let sep = if path.contains('?') { '&' } else { '?' };
-        let url = format!("{YOUTUBE_WEB_BASE_URL}{path}{sep}prettyPrint=false");
-        let body = serde_json::to_vec(body)?;
+        let context = self.youtube_web_context(video_id, client).await?;
+        let url = format!("{YOUTUBE_WEB_BASE_URL}next?key={}&prettyPrint=false", context.api_key);
+        let body = serde_json::json!({
+            "context": {"client": {
+                "clientName": client.client_name,
+                "clientVersion": context.client_version,
+            }},
+            "videoId": video_id,
+        });
+        let body = serde_json::to_vec(&body)?;
+        let cookie = format!("CONSENT=YES+cb; VISITOR_DATA={}", context.visitor_data);
 
         let mut headers = HeaderMap::new();
         let mut set = |name: &'static str, value: &str| {
@@ -681,35 +773,36 @@ impl InnerTube {
         set("accept", "application/json");
         set("x-goog-api-format-version", "1");
         set("x-youtube-client-name", &client.client_id);
-        set("x-youtube-client-version", &client.client_version);
+        set("x-youtube-client-version", &context.client_version);
         set("origin", YOUTUBE_WEB_ORIGIN);
         set("x-origin", YOUTUBE_WEB_ORIGIN);
         set("referer", YOUTUBE_WEB_REFERER);
         set("user-agent", &client.user_agent);
+        set("cookie", &cookie);
 
         let mut delay = Duration::from_millis(500);
         for attempt in 1..=3 {
-            let response = self
-                .http
-                .post(&url)
-                .headers(headers.clone())
-                .body(body.clone())
-                .timeout(Duration::from_secs(15))
-                .send()
-                .await
+            let response = self.http.post(&url).headers(headers.clone()).body(body.clone())
+                .timeout(Duration::from_secs(15)).send().await
                 .and_then(|response| response.error_for_status());
-
             match response {
                 Ok(response) => return Ok(response.json().await?),
-                Err(error)
-                    if attempt < 3
-                        && (error.is_timeout() || error.is_connect() || error.is_request()) =>
+                Err(error) if attempt < 3
+                    && (error.is_timeout() || error.is_connect() || error.is_request()) =>
                 {
                     tracing::debug!(attempt, error = %error, "retrying anonymous YouTube WEB heatmap request");
                     tokio::time::sleep(delay).await;
                     delay *= 2;
                 }
-                Err(error) => return Err(error.into()),
+                Err(error) => {
+                    if error.status().is_some_and(|status| {
+                        status == reqwest::StatusCode::BAD_REQUEST
+                            || status == reqwest::StatusCode::FORBIDDEN
+                    }) {
+                        self.web_context_cache.lock().await.take();
+                    }
+                    return Err(error.into());
+                }
             }
         }
         unreachable!("the bounded retry loop always returns")
@@ -1615,6 +1708,29 @@ mod tests {
             .await
             .expect("post() raises session_rejected on a 401");
         parked.abort();
+    }
+
+    #[test]
+    fn parses_anonymous_youtube_watch_page_configuration() {
+        let html = r#"
+            <script>
+              ytcfg.set({
+                "INNERTUBE_API_KEY": "AIza-test_key",
+                "INNERTUBE_CONTEXT_CLIENT_VERSION": "2.20261231.00.00",
+                "VISITOR_DATA": "Cgt-anonymous-visitor"
+              });
+            </script>
+        "#;
+        assert_eq!(extract_youtube_config_string(html, "INNERTUBE_API_KEY").as_deref(), Some("AIza-test_key"));
+        assert_eq!(extract_youtube_config_string(html, "INNERTUBE_CONTEXT_CLIENT_VERSION").as_deref(), Some("2.20261231.00.00"));
+        assert_eq!(extract_youtube_config_string(html, "VISITOR_DATA").as_deref(), Some("Cgt-anonymous-visitor"));
+        assert_eq!(extract_youtube_config_string(html, "MISSING"), None);
+    }
+
+    #[test]
+    fn parses_escaped_watch_page_configuration_strings() {
+        let html = r#"<script>{"VISITOR_DATA":"Cgt\u002dvisitor"}</script>"#;
+        assert_eq!(extract_youtube_config_string(html, "VISITOR_DATA").as_deref(), Some("Cgt-visitor"));
     }
 
     #[test]
