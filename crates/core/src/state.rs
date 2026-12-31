@@ -4415,6 +4415,11 @@ impl AppState {
                     return;
                 };
                 let _ = current;
+                if me.db.private_session()
+                    || me.db.get_setting("best_part").as_deref() == Some("false")
+                {
+                    return;
+                }
                 if me.is_playing.load(Ordering::SeqCst) {
                     heard += poll;
                 }

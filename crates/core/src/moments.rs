@@ -13,7 +13,11 @@ pub async fn best_part(
     video_id: &str,
     expected_duration_secs: f64,
 ) -> Result<Option<f64>, Error> {
-    if !expected_duration_secs.is_finite() || expected_duration_secs < 30.0 {
+    if !expected_duration_secs.is_finite()
+        || expected_duration_secs < 30.0
+        || db.private_session()
+        || db.get_setting("best_part").as_deref() == Some("false")
+    {
         return Ok(None);
     }
     let now = now_secs();

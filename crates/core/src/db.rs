@@ -546,6 +546,21 @@ impl Db {
     /// Store only successful responses; keep the cache bounded even for long-running sessions.
     pub fn store_best_part(&self, video_id: &str, target_seconds: Option<f64>, now: i64) {
         let conn = self.0.lock().unwrap();
+        // Serialize with setting writes: a private session or a disabled feature must never
+        // write a new listening-derived cache entry, even if its network response arrives late.
+        let private: Option<String> = conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [PRIVATE_KEY], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+        let enabled: Option<String> = conn
+            .query_row("SELECT value FROM settings WHERE key = 'best_part'", [], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+        if private.as_deref() == Some("true") || enabled.as_deref() == Some("false") {
+            return;
+        }
         let _ = conn.execute(
             "INSERT INTO song_moments(video_id, target_seconds, fetched_at)
              VALUES(?1, ?2, ?3)
@@ -2127,6 +2142,19 @@ pub struct LocalPlaylist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn best_part_cache_is_not_written_during_private_session_or_when_disabled() {
+        let d = db();
+        d.set_setting(PRIVATE_KEY, "true");
+        d.store_best_part("private", Some(58.0), 1_000);
+        assert_eq!(d.cached_best_part("private", 1_000), None);
+
+        d.set_setting(PRIVATE_KEY, "false");
+        d.set_setting("best_part", "false");
+        d.store_best_part("disabled", Some(58.0), 1_000);
+        assert_eq!(d.cached_best_part("disabled", 1_000), None);
+    }
 
     #[test]
     fn best_part_cache_uses_different_hit_and_miss_ttls() {
