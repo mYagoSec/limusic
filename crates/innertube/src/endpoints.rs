@@ -2206,10 +2206,9 @@ mod tests {
         ];
 
         for (title, video_id, expected_duration, expected_target) in samples {
-            let response = it
-                .post_youtube_web(video_id, &client)
-                .await
-                .unwrap_or_else(|error| panic!("{title}: public WEB /next request failed: {error}"));
+            let response = it.post_youtube_web(video_id, &client).await.unwrap_or_else(|error| {
+                panic!("{title}: public WEB /next request failed: {error}")
+            });
             let mutation_count = response["frameworkUpdates"]["entityBatchUpdate"]["mutations"]
                 .as_array()
                 .map_or(0, Vec::len);
@@ -2218,8 +2217,9 @@ mod tests {
                 "{title}: /next answered without a usable HEATMAP entity (frameworkUpdates={}, mutations={mutation_count})",
                 !response["frameworkUpdates"].is_null()
             );
-            let graph = heatmap::parse(&response)
-                .unwrap_or_else(|| panic!("{title}: HEATMAP entity was present but could not be parsed"));
+            let graph = heatmap::parse(&response).unwrap_or_else(|| {
+                panic!("{title}: HEATMAP entity was present but could not be parsed")
+            });
             assert!(
                 graph.fits(expected_duration),
                 "{title}: graph cut {}s does not match expected {expected_duration}s",
