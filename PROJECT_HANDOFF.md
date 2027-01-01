@@ -1420,3 +1420,44 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Testes visuais Theater/barra (novas e clássicas, layouts, hover e frame probes) no Windows físico.
 - LoopPlayer V1/V2 físico: quatro combinações de render/decodificação; depois soak de 60 minutos, memória/CPU/GPU, 100 trocas e liberação de recursos.
 - Não declarar Etapa 6 concluída nem publicar Setup como release validado antes de fechar os gates manuais aplicáveis.
+
+
+---
+
+### 2027-01-01 — CI Windows concluída no commit funcional 61246f5
+
+**Estado verificado no fork**
+- Branch de trabalho: `work/continuity-handoff`.
+- Commit funcional validado: `61246f59f93b2066ab00c597c3fb83ef7131c59d` — `fix(native): snapshot theater Best Part before interactive callbacks`.
+- Antes deste registro, o HEAD da branch era `24d6266d53220e5f86e5e7bea739322d1cac5edc`, um commit documental descendente do código validado.
+- PR #1 continua aberto como Draft, de `work/continuity-handoff` para `dev`, sem merge. A branch está 196 commits à frente e 0 atrás de `dev`; isso não autoriza merge nem substitui revisão.
+- O workflow `Checks` (`53105002645`) e `Native app` (`53105002658`) concluíram com sucesso para o commit funcional `61246f5`.
+
+**Resultados comprovados**
+- `Checks`: formatação da engine, scripts do repositório, `cargo test --all`, `cargo check -p player --examples` e Clippy concluíram sem falhas. Os logs somam 986 testes aprovados, 13 ignorados e zero falhas; Clippy ainda imprime avisos.
+- `Native app`: `cargo fmt --all --check (engine)`, scripts, testes da engine, exemplos, Clippy, `cargo fmt --check (native)`, `cargo test (native)`, testes de karaoke, builds `limusic-login` e `limusic-native`, verificação da import table e packaging concluíram com sucesso.
+- A suíte nativa registrou 366 aprovados, zero falhas. Karaoke registrou 86 aprovados, zero falhas.
+- O diagnóstico LoopPlayer de CI compilou e rodou o fixture MP4 local por cinco segundos com `--renderer software --hwdec off`; entregou 22 frames e encerrou/liberou o renderer. O último frame reportado era 64×64; o pico de working set foi 27,7 MiB e, após liberar o renderer, 20,6 MiB. Isso é somente smoke de inicialização/ciclo de vida em software renderer, não benchmark de GPU, não valida V1 e não valida V2.
+- O job `windows-setup` gerou `limusic-native-setup.exe`. O job `windows-installer-smoke` instalou o Setup silenciosamente, validou carregamento das dependências, executou o self-check e desinstalou; passou também a verificação de que o botão Kill encerra apenas o processo do fork e preserva o processo upstream de mesmo nome, e que registros/canaries e dados upstream permanecem intactos.
+- Artefato da execução: `limusic-native-windows-setup`, ID `18389056744`, digest ZIP SHA-256 `e0242e2fa09c4a98ee8c96a93a27666597109436a0f7eb5ee72ba86dd7a1c734`, expiração `2027-01-15T07:44:11Z`. O ZIP contém um único arquivo, `limusic-native-setup.exe` (75.988.534 bytes). A expiração do artefato não é uma release.
+- Os workflows exibem avisos de Clippy e avisos de toolchain/actions; nenhum deles causou falha nesses jobs. Não foram removidos nesta unidade, pois não são necessários para corrigir a regressão de compilação que motivou `61246f5`.
+
+**Código conferido após a CI**
+- `native/src/ui/best_part.rs`, `native/src/ui/bar.rs`, `native/src/ui/theater.rs`: controle compartilhado e integrado ao transporte principal e Theater; o cálculo de Theater agora termina antes dos callbacks que precisam de `cx` mutável.
+- `crates/innertube/src/models/heatmap.rs`: parser tolerante a wrappers do `macroMarkersListEntity`, baseline não crescente, suavização, descarte da subida final e alvo no centro do marcador menos 0,8 s; testes sintéticos cobrem Mr. Brightside, Strobe, duração incompatível e ausência de pico.
+- `crates/core/src/moments.rs`, `crates/core/src/state.rs`, `crates/core/src/db.rs`: consulta após cinco segundos efetivamente em estado de reprodução, bloqueios de sessão privada/local/live/episódio/guest/remote, revalidação de identidade após resposta, erros de rede sem cache negativo, cache positivo de 30 dias/negativo de 7 dias com limite de 5.000 itens.
+- O CI confirma os testes automatizados e compilação desse código; não confirma a precisão do algoritmo sobre respostas atuais de 50 faixas reais nem a interação no Windows físico.
+
+**Pendências que continuam abertas**
+- Best Part V9: validar resposta real em uma amostra de 50 faixas (áudio e vídeo), sem substituir esse gate pelos testes sintéticos.
+- Best Part UI/seek: alinhamento, visibilidade, hover, seleção múltipla, seek real e regressões no Windows físico; testar também que o trecho pulado não é creditado indevidamente ao scrobbling Last.fm/ListenBrainz.
+- Theater/barra: comparação visual nas variantes/layouts aplicáveis, resoluções, escalas/zoom e idiomas, além de frame probe. Não foi executada nesta rodada.
+- LoopPlayer V1: executar no Windows físico as quatro combinações do script (`OpenGL + auto-safe`, `OpenGL + off`, `software + auto-safe`, `software + off`), 60 s cada, recolher FPS entregue, maior intervalo, CPU/RAM e memória/utilização GPU via Gerenciador de Tarefas.
+- LoopPlayer V2: confirmar loop contínuo sem stutter/black frame na renderização real. Depois dos gates V1/V2, ainda faltam soak de 60 minutos, observação de recursos e 100 trocas/liberações.
+- Não declarar Etapa 6 concluída; não iniciar Providers/Animated Artwork que dependam das portas V1/V2; não publicar o Setup como release validado.
+
+**Próximo ponto de retomada**
+1. Usar o Setup desta execução apenas como build de teste Windows.
+2. No Windows físico, executar o `Test-LoopPlayer.ps1` instalado junto ao app, com um vídeo local, usando os quatro modos de 60 segundos (o padrão do script). Enviar o relatório `Limusic-LoopPlayer-*.txt` e anotar GPU/driver e o que o usuário observou no Gerenciador de Tarefas.
+3. A partir das medições, decidir se `auto-safe`/OpenGL é seguro ou se o backend deve escolher software/decoding alternativo; não escolher por suposição.
+4. Em seguida, fechar a validação Best Part V9/UI/seek no Windows. Só então atualizar os gates e escolher a próxima etapa de produto.
