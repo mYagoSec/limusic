@@ -1325,3 +1325,30 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Corrigido o comentário de `InnerTube::heatmap` em `crates/innertube/src/endpoints.rs`: `post_youtube_web` não envia Visitor ID, cookies ou cabeçalhos de autenticação. O comentário anterior afirmava erroneamente que um visitor token público era enviado.
 - Corrigido o comentário em `native/src/ui/bar.rs`: o snapshot de Best Part antecipa o último uso de `Playback`, permitindo que o borrow de `cx` termine antes da construção dos listeners/animações; não se deve manter o borrow vivo.
 - São correções de comentários, sem mudança de comportamento. Commit intencionalmente marcado `[skip ci]`; a validação de código funcional segue nos workflows do commit `fd38b1e`.
+
+
+---
+
+### 2027-01-01 — Checkpoint de CI e formatação do seek row do Theater
+
+**Workflow Checks — commit funcional `fd38b1e1534cbfc168e096eb5af9b7de28f69032`**
+- Execução `53100931209`: **concluída com sucesso**.
+- `cargo fmt --all --check`, scripts do repositório, `cargo test --all`, `cargo check -p player --examples` e `cargo clippy` terminaram sem falhas.
+- A suíte registrou 986 testes aprovados, 14 ignorados e zero falhas (somando os resultados dos binários exibidos no log). Clippy mantém avisos existentes; a etapa completou com sucesso.
+
+**Workflow Native app — commit funcional `fd38b1e`**
+- Execução `53100931238`: terminou com falha em `cargo fmt --check (native)`, não em compilação nem em teste de comportamento.
+- Passaram antes da falha: configuração Windows/MSVC/libmpv, `cargo fmt --all --check (engine)`, scripts, `cargo test --all (engine)`, `cargo check -p player --examples`, build do diagnóstico LoopPlayer, smoke MP4 local em software renderer e Clippy da engine.
+- O smoke executou o fixture local por cinco segundos, entregou 23 frames e encerrou/liberou o renderer. Métricas daquele processo diagnóstico: média de CPU amostrada 1,2% de um núcleo, pico de working set 27,5 MiB e working set após liberar o renderer 20,4 MiB. É apenas smoke de software renderer; não substitui V1/V2 no computador físico.
+- A única diferença indicada por rustfmt estava no ramo LIVE de `seek_row` em `native/src/ui/theater.rs:1128`: a cadeia curta com `.into_any_element()` precisava ser quebrada em múltiplas linhas. Por isso `cargo test (native)`, karaoke, builds Windows, import-table, pacote e smoke do Setup foram pulados; não os declarar aprovados.
+
+**Correção de formatação**
+- Commit: `92e9e3345822a90c463e2506921992b4a6efdd4c` — `style(native): apply rustfmt to theater seek row`.
+- Apenas formata a construção do ramo LIVE conforme a saída literal de `cargo fmt --check`; o elemento e comportamento permanecem iguais.
+- A validação seguinte deve partir deste commit. Nenhuma outra lógica foi alterada.
+
+**Estado e próximos gates**
+- Os workflows precisam ser confirmados novamente no commit `92e9e3`; não presumir que a formatação corrigida conclui os testes nativos.
+- Após `cargo test (native)), acompanhar karaoke, `limusic-login`, `limusic-native`, import table, NSIS Setup e smoke completo do instalador.
+- PR #1 continua Draft e sem merge. Não publicar Setup como release validado.
+- Permanecem pendentes: Best Part V9 em 50 faixas e testes de layout/seek no Windows; LoopPlayer V1/V2 físico, soak e 100 trocas.
