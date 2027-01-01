@@ -345,7 +345,8 @@ impl InnerTube {
     /// watch page, YouTube Music's `next` and `/player` carry none of it (live-checked 2026-12-27,
     /// 95 KB). Anonymous: nothing in it is the account's.
     /// Anonymous youtube.com WEB `/next` metadata for the most-replayed heatmap. The WEB
-    /// visitor token comes from the public watch page; signed-in credentials are never used.
+    /// No visitor data or account credentials are attached: the transport sends a minimal public
+    /// WEB context without cookies, Visitor ID, or account-authentication headers.
     pub async fn heatmap(
         &self,
         client: &YouTubeClient,

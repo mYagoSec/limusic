@@ -1319,3 +1319,9 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 ### Nota documental — critério do alvo Best Part
 - Em `docs/cloud-analysis/PROJECT_DIRECTION_1.md`, a linha que dizia “início do trecho de pico” foi corrigida em 2027-01-01. A referência BitChord e a implementação usam o **centro do segmento de amostra com maior residual menos 0,8 s**; não o início bruto do marcador.
 - Essa alteração apenas remove uma contradição documental. Não altera o algoritmo, os testes ou o transporte.
+
+
+### Nota documental — comentários de privacidade e borrow (2027-01-01)
+- Corrigido o comentário de `InnerTube::heatmap` em `crates/innertube/src/endpoints.rs`: `post_youtube_web` não envia Visitor ID, cookies ou cabeçalhos de autenticação. O comentário anterior afirmava erroneamente que um visitor token público era enviado.
+- Corrigido o comentário em `native/src/ui/bar.rs`: o snapshot de Best Part antecipa o último uso de `Playback`, permitindo que o borrow de `cx` termine antes da construção dos listeners/animações; não se deve manter o borrow vivo.
+- São correções de comentários, sem mudança de comportamento. Commit intencionalmente marcado `[skip ci]`; a validação de código funcional segue nos workflows do commit `fd38b1e`.

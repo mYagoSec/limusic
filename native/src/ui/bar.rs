@@ -796,8 +796,8 @@ impl Render for PlayerBar {
         let speed_chip = super::episode::speed_here(pb, cx);
         let now = pb.now.clone();
         let error = pb.error.clone();
-        // Take the temporary Best Part state while Playback is borrowed. Keeping its read
-        // guard alive through the rest of this render prevents GPUI listeners from borrowing cx mutably.
+        // Snapshot Best Part while Playback is borrowed. Only the target survives this point,
+        // so the Playback borrow ends before listeners and animations need mutable `cx`.
         let best_part = (!super::select::selection_bar_visible())
             .then_some(pb.best_part)
             .flatten()
