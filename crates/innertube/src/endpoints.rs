@@ -354,7 +354,20 @@ impl InnerTube {
     ) -> Result<Option<Heatmap>, Error> {
         // This is youtube.com's watch-page WEB request; YouTube Music's /next has no heatmap.
         let value = self.post_youtube_web(video_id, client).await?;
-        Ok(heatmap::parse(&value))
+        let parsed = heatmap::parse(&value);
+        let mutation_count = value["frameworkUpdates"]["entityBatchUpdate"]["mutations"]
+            .as_array()
+            .map_or(0, Vec::len);
+        tracing::debug!(
+            video_id,
+            has_framework_updates = !value["frameworkUpdates"].is_null(),
+            mutation_count,
+            has_heatmap_entity = heatmap::has_heatmap_entity(&value),
+            graph_duration_secs = parsed.as_ref().map(|graph| graph.duration_secs),
+            best_part_secs = parsed.as_ref().and_then(|graph| graph.best_part_secs),
+            "YouTube WEB heatmap response inspected"
+        );
+        Ok(parsed)
     }
 
     pub async fn description(

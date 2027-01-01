@@ -34,6 +34,12 @@ pub async fn best_part(
     // The same id can appear in a different cut. Don't poison its cache with metadata that does not
     // describe this exact playback duration.
     if !graph.fits(expected_duration_secs) {
+        tracing::debug!(
+            video_id,
+            expected_duration_secs,
+            graph_duration_secs = graph.duration_secs,
+            "Best Part: YouTube returned a heatmap for a different cut"
+        );
         return Ok(None);
     }
 

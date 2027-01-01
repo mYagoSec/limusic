@@ -664,7 +664,16 @@ impl InnerTube {
         video_id: &str,
         client: &YouTubeClient,
     ) -> Result<serde_json::Value, Error> {
-        let url = format!("{YOUTUBE_WEB_BASE_URL}next?prettyPrint=false");
+        self.post_youtube_web_at(YOUTUBE_WEB_BASE_URL, video_id, client).await
+    }
+
+    async fn post_youtube_web_at(
+        &self,
+        base_url: &str,
+        video_id: &str,
+        client: &YouTubeClient,
+    ) -> Result<serde_json::Value, Error> {
+        let url = format!("{base_url}next?prettyPrint=false");
         let body = serde_json::json!({
             "context": {
                 "client": {
@@ -1094,6 +1103,44 @@ mod tests {
     fn sha1_known_vector() {
         // SHA1("abc") = a9993e364706816aba3e25717850c26c9cd0d89d
         assert_eq!(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    }
+
+    #[tokio::test]
+    async fn public_heatmap_request_uses_anonymous_web_identity() {
+        let server = crate::test_server::MockServer::start(|_| (200, r#"{"frameworkUpdates":{}}"#.into()));
+        let session = Session {
+            cookie: Some("SAPISID=must-not-leave".into()),
+            visitor_data: Some("visitor-must-not-leave".into()),
+            data_sync_id: Some("account-must-not-leave".into()),
+            ..Default::default()
+        };
+        let it = InnerTube::new(session, None).unwrap();
+        let client = crate::clients::Clients::bundled();
+        let web = client.get("WEB").expect("bundled public WEB client");
+
+        let value = it.post_youtube_web_at(&server.base_url, "fixture-video", web).await.unwrap();
+        assert_eq!(value["frameworkUpdates"].is_object(), true);
+
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(request.path, "/youtubei/v1/next?prettyPrint=false");
+        assert_eq!(request.header("x-youtube-client-name"), Some("1"));
+        assert_eq!(request.header("x-youtube-client-version"), Some(web.client_version.as_str()));
+        assert_eq!(request.header("user-agent"), Some(web.user_agent.as_str()));
+        assert!(web.user_agent.contains("Chrome/140.0.0.0"));
+        assert_eq!(request.header("origin"), Some(YOUTUBE_WEB_ORIGIN));
+        assert_eq!(request.header("referer"), Some(YOUTUBE_WEB_REFERER));
+        assert_eq!(request.header("cookie"), None);
+        assert_eq!(request.header("authorization"), None);
+        assert_eq!(request.header("x-goog-visitor-id"), None);
+
+        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+        assert_eq!(body["videoId"], "fixture-video");
+        assert_eq!(body["context"]["client"]["clientName"], "WEB");
+        assert_eq!(body["context"]["client"]["clientVersion"], web.client_version);
+        assert_eq!(body["context"]["client"]["hl"], "en");
+        assert_eq!(body["context"]["client"]["gl"], "US");
     }
 
     #[test]

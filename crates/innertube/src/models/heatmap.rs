@@ -54,6 +54,10 @@ fn find_entity(value: &Value) -> Option<&Value> {
     }
 }
 
+pub(crate) fn has_heatmap_entity(value: &Value) -> bool {
+    find_entity(value).is_some()
+}
+
 fn find_heatmap_markers(value: &Value) -> Option<&Value> {
     match value {
         Value::Object(map) => {
