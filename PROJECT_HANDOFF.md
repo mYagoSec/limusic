@@ -1352,3 +1352,9 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Após `cargo test (native)), acompanhar karaoke, `limusic-login`, `limusic-native`, import table, NSIS Setup e smoke completo do instalador.
 - PR #1 continua Draft e sem merge. Não publicar Setup como release validado.
 - Permanecem pendentes: Best Part V9 em 50 faixas e testes de layout/seek no Windows; LoopPlayer V1/V2 físico, soak e 100 trocas.
+
+
+### 2027-01-01 — Ajuste final de comentário do endpoint heatmap
+- Removido o fragmento duplicado/incompleto “The WEB” do comentário de `InnerTube::heatmap` em `crates/innertube/src/endpoints.rs`. A descrição agora informa corretamente que a solicitação usa contexto público mínimo, sem cookies, Visitor ID ou credenciais.
+- Commit documental/comentário: `6828d07377e1b60868d858cd2a15f711151f8fb4` — `docs: tidy anonymous heatmap endpoint comment [skip ci]`. Nenhuma lógica foi alterada.
+- Os workflows correntes continuam validando o commit funcional `92e9e3345822a90c463e2506921992b4a6efdd4c`: Checks `53101784079` e Native app `53101784092`. No instante deste registro, ambos estavam na etapa `cargo test --all` da engine, sem falhas reportadas.
