@@ -4371,6 +4371,27 @@ impl AppState {
     /// started from a linked phone comes without ([`adopt_details`]). A queue played from a
     /// playlist also asks the playlist, which can pair the track differently
     /// ([`Self::refresh_playlist_twins`]).
+    /// Re-arm the current track's lookup when the user turns Best Part back on.
+    /// A disabled in-flight lookup exits at its next guard; clear its deduplication key so the
+    /// enabled setting can start a fresh attempt without requiring a track change.
+    pub fn refresh_best_part_for_current(self: &std::sync::Arc<Self>) {
+        let me = self.clone();
+        crate::rt::spawn(async move {
+            let gen = me.generation.load(Ordering::SeqCst);
+            let Some(item) = me.current_item().await else { return };
+            let live = me.queue.lock().await.live;
+            {
+                let mut requested = me.best_part_request.lock().unwrap();
+                if requested.as_ref().is_some_and(|(seen, id)| {
+                    *seen == gen && id == &item.video_id
+                }) {
+                    *requested = None;
+                }
+            }
+            me.refresh_best_part(&item.video_id, gen, live);
+        });
+    }
+
     /// Fetch the most-replayed point once a track has actually been heard for five seconds.
     /// This is detached from playback and guarded both before and after the network request: an
     /// old song (or its Song/Video counterpart) can never publish a point for the current one.
