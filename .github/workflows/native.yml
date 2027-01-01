@@ -88,6 +88,12 @@ jobs:
           $env:PATH = "${{ github.workspace }}\.libmpv;$env:PATH"
           cargo test --all
 
+      # Diagnostic only: public YouTube may rate-limit hosted runners; this never blocks Setup.
+      - name: Live YouTube WEB Best Part smoke (diagnostic)
+        shell: pwsh
+        run: cargo test -p innertube --features integration-tests live_public_web_heatmap_smoke -- --ignored --nocapture
+        continue-on-error: true
+
       - name: cargo check -p player --examples
         run: cargo check -p player --examples
 

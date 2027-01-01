@@ -1485,3 +1485,10 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 **Estado**
 - Implementação commitada na branch de trabalho work/continuity-handoff; PR #1 continua Draft para dev, sem merge.
 - Não declarar o Best Part validado até a CI e uma demonstração funcional em música real no Windows.
+
+
+### 2027-01-01 — Best Part: live YouTube smoke diagnostic
+
+- Added an opt-in ignored integration test that sends the anonymous WEB `/next` request to two public uploads with known replay graphs (Mr. Brightside and Strobe), then separately checks HTTP success, presence of the heatmap entity, parser success, duration match, and expected target range.
+- Added the test as a non-blocking diagnostic step in the Windows native workflow. Hosted-runner egress/rate limits can make the endpoint unavailable; such a network restriction must be reported as inconclusive, not as a product failure or a successful test.
+- The regular unit test also verifies the request never sends account cookies, authorization, or visitor ID.

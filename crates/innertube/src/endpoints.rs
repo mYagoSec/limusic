@@ -2194,6 +2194,51 @@ mod tests {
         Clients::bundled().get(METADATA_CLIENT).unwrap().clone()
     }
 
+    #[cfg(feature = "integration-tests")]
+    #[tokio::test]
+    #[ignore = "requires outbound access to the public YouTube WEB endpoint"]
+    async fn live_public_web_heatmap_smoke() {
+        let it = InnerTube::new(Session::default(), None).expect("anonymous InnerTube client");
+        let client = Clients::bundled().get("WEB").expect("public WEB client").clone();
+        let samples = [
+            ("Mr. Brightside", "m2zUrruKjDQ", 223.0, 55.0..62.0),
+            ("Strobe", "9P5gQXslrR0", 635.0, 390.0..415.0),
+        ];
+
+        for (title, video_id, expected_duration, expected_target) in samples {
+            let response = it
+                .post_youtube_web(video_id, &client)
+                .await
+                .unwrap_or_else(|error| panic!("{title}: public WEB /next request failed: {error}"));
+            let mutation_count = response["frameworkUpdates"]["entityBatchUpdate"]["mutations"]
+                .as_array()
+                .map_or(0, Vec::len);
+            assert!(
+                heatmap::has_heatmap_entity(&response),
+                "{title}: /next answered without a usable HEATMAP entity (frameworkUpdates={}, mutations={mutation_count})",
+                !response["frameworkUpdates"].is_null()
+            );
+            let graph = heatmap::parse(&response)
+                .unwrap_or_else(|| panic!("{title}: HEATMAP entity was present but could not be parsed"));
+            assert!(
+                graph.fits(expected_duration),
+                "{title}: graph cut {}s does not match expected {expected_duration}s",
+                graph.duration_secs
+            );
+            let target = graph
+                .best_part_secs
+                .unwrap_or_else(|| panic!("{title}: real replay graph contained no valid peak"));
+            assert!(
+                expected_target.contains(&target),
+                "{title}: replay target {target:.2}s outside expected window {expected_target:?}"
+            );
+            println!(
+                "Best Part live smoke: {title} video_id={video_id} graph={:.2}s target={target:.2}s",
+                graph.duration_secs
+            );
+        }
+    }
+
     fn as_account(req: &Seen) -> bool {
         req.header("cookie").is_some()
             || req.header("authorization").is_some()
