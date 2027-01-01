@@ -1128,7 +1128,7 @@ impl Render for Chrome {
         // A broadcast has no length and no seek: the row is the LIVE pill, in the seek row's 16 px
         // so the dock keeps its size (`TheaterMode.svelte`).
         let seek_row = if live {
-            div().h(px(16.)).flex().items_center().justify_center().child(live_badge(cx, cinema))
+            div().h(px(16.)).flex().items_center().justify_center().child(live_badge(cx, cinema)).into_any_element()
         } else {
             let held = self.bar.read(cx).seek_row.read(cx).seeking;
             div()
@@ -1161,6 +1161,7 @@ impl Render for Chrome {
                     )
                 })
                 .child(div().w(px(44.)).flex_none().child(clock(duration)))
+                .into_any_element()
         };
 
         let st = self.state.clone();
