@@ -4473,9 +4473,9 @@ impl AppState {
             if current.video_id != video_id || current.is_episode {
                 return;
             }
-            // The answer can arrive after the listener has already reached the point. In that
-            // case no button is useful and, more importantly, it must not reappear behind them.
-            if (me.current_position() - target).abs() <= 3.0 {
+            // The answer can arrive after the listener has reached or passed the lead-in.
+            // Publish only while the target is still ahead; a delayed result must never resurface.
+            if me.current_position() >= target - 3.0 {
                 return;
             }
             let _ = me.app.emit(

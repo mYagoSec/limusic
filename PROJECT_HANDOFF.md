@@ -1492,3 +1492,11 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Added an opt-in ignored integration test that sends the anonymous WEB `/next` request to two public uploads with known replay graphs (Mr. Brightside and Strobe), then separately checks HTTP success, presence of the heatmap entity, parser success, duration match, and expected target range.
 - Added the test as a non-blocking diagnostic step in the Windows native workflow. Hosted-runner egress/rate limits can make the endpoint unavailable; such a network restriction must be reported as inconclusive, not as a product failure or a successful test.
 - The regular unit test also verifies the request never sends account cookies, authorization, or visitor ID.
+
+
+### 2027-01-01 — Best Part: never resurface after the target
+
+- Tightened the late-response guard in core to reject a target whenever playback is already at or beyond its three-second lead-in.
+- Playback model now clears a suggestion on reaching that lead-in, and rejects a delayed event if the position has already passed it.
+- Normal player and Theater rendering now require the suggested point to still be ahead of the current position; a late/stale target can no longer reappear after the listener passes it.
+- Added regression tests for a delayed event arriving after the target and a position update that passes the target.

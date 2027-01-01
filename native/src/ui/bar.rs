@@ -780,7 +780,7 @@ impl Render for PlayerBar {
         let error = pb.error.clone();
         // Snapshot Best Part while Playback is borrowed. Only the target survives this point,
         // so the Playback borrow ends before listeners and animations need mutable `cx`.
-        let best_part = pb.best_part.filter(|target| (pb.song_secs() - *target).abs() > 3.0);
+        let best_part = pb.best_part.filter(|target| *target - pb.song_secs() > 3.0);
         let (shuffle, repeat) = (q.shuffle, q.repeat.clone());
         let dynamic = shuffle && q.dynamic;
         // The ∞ by the title: autoplay added this track. Matched on the id, so a moment where the

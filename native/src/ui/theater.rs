@@ -485,7 +485,7 @@ impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let playback = self.playback.read(cx);
         let now = playback.now.clone();
-        let best_part = playback.best_part.filter(|target| (playback.song_secs() - *target).abs() > 3.0);
+        let best_part = playback.best_part.filter(|target| *target - playback.song_secs() > 3.0);
         drop(playback);
         let video = self.videos.read(cx).on_stage(now.as_ref());
         if self.videos.read(cx).cinema && video {

@@ -92,7 +92,9 @@ impl Playback {
             "position" => {
                 self.position = v["position"].as_f64().unwrap_or(0.);
                 self.position_at = Instant::now();
-                if self.best_part.is_some_and(|target| (self.position - target).abs() <= 3.0) {
+                // Once playback reaches the three-second lead-in, the suggested point is stale.
+                // Do not use absolute distance: passing the point must never make the pill reappear.
+                if self.best_part.is_some_and(|target| self.position >= target - 3.0) {
                     self.best_part = None;
                     self.best_part_at = None;
                 }
@@ -129,6 +131,10 @@ impl Playback {
                 else {
                     return false;
                 };
+                // A delayed async answer must not publish a target already reached or passed.
+                if self.position >= target - 3.0 {
+                    return false;
+                }
                 self.best_part = Some(target);
                 self.best_part_at = Some(Instant::now());
             }
@@ -1081,6 +1087,24 @@ mod tests {
         playback.apply("position", &json!({"position":55.5}));
         assert_eq!(playback.best_part, None);
         assert!(playback.best_part_at.is_none());
+    }
+
+    #[test]
+    fn a_delayed_best_part_event_is_ignored_after_the_target_has_been_passed() {
+        let mut playback = Playback::default();
+        playback.apply("now-playing", &json!({"videoId":"bright"}));
+        playback.apply("position", &json!({"position":62.0}));
+        assert!(!playback.apply("best-part", &json!({"videoId":"bright","targetSeconds":58.0})));
+        assert_eq!(playback.best_part, None);
+    }
+
+    #[test]
+    fn a_position_past_the_target_clears_the_best_part_instead_of_resurfacing_it() {
+        let mut playback = Playback::default();
+        playback.apply("now-playing", &json!({"videoId":"bright"}));
+        playback.apply("best-part", &json!({"videoId":"bright","targetSeconds":58.0}));
+        playback.apply("position", &json!({"position":62.0}));
+        assert_eq!(playback.best_part, None);
     }
 
     #[test]
