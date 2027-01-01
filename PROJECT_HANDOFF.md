@@ -1364,3 +1364,23 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Em `crates/core/src/state.rs`, `AppState::user_seek` aplica o seek normal do player; o próximo tick de posição chega a `hear()`.
 - `hear()` só soma tempo ouvido quando o delta entre ticks é positivo e menor que 2 segundos, o player está tocando e não há crossfade. Um seek do Best Part que aparece na interface fica a mais de 3 segundos da posição atual; portanto, o salto de posição não credita o trecho pulado ao tempo ouvido usado pelo scrobbling local.
 - Isso confirma a proteção existente no código, mas não substitui o teste manual de Last.fm/ListenBrainz previsto na matriz de validação. Não marcar o item “Best Part não conta o trecho pulado” como validado em execução real até testar o comportamento no Windows.
+
+
+---
+
+### 2027-01-01 — Theater: liberação do borrow imutável do tema
+
+**Falha observada no Windows CI**
+- Workflow `Native app` `53101784092`, commit de código `92e9e3345822a90c463e2506921992b4a6efdd4c`, chegou a `cargo test (native)` após passar as etapas anteriores (engine, exemplos, LoopPlayer diagnostic/smoke, Clippy e formatação nativa).
+- A compilação de testes nativos terminou com quatro erros `E0502` em `native/src/ui/theater.rs` (linhas 1023, 1181, 1231 e 1266). A causa comum era `let theme = cx.theme()`: a referência imutável permanecia viva porque a closure do botão Best Part ainda capturava `theme.primary_foreground` em uma seção posterior do render. Isso impedia chamadas que precisam de `cx` mutável (callbacks, animações e controles).
+- Os testes de karaoke, builds, import-table, pacote e smoke do instalador foram pulados em consequência da falha; não são aprovados por essa execução.
+
+**Correção**
+- Commit: `f8b5f7781b3c4d7f189b373efd8abc61e4206e15` — `fix(native): use copied foreground in theater Best Part pill`.
+- `native/src/ui/theater.rs`: `primary_foreground` passa a ser copiado junto com `primary`, `background`, `foreground` e `muted_foreground` no snapshot inicial do tema. A closure do Best Part usa a cópia, e não a referência `theme`; assim o borrow de `cx.theme()` pode terminar antes das chamadas que mutam `cx`.
+- Nenhuma dependência, transporte, engine de áudio, fila, cache ou lógica do Best Part foi alterada.
+
+**Validação seguinte**
+- `Checks` `53103545102` e `Native app` `53103545087` foram iniciados no commit `f8b5f77`. A pipeline deve confirmar esta correção antes de se declarar compilação nativa aprovada.
+- PR #1 continua Draft, aberto contra `dev`, sem merge.
+- Persistem os gates manuais: UI/seek do Best Part no Windows, amostra V9 real de 50 faixas e testes físicos V1/V2/soak/100 trocas do LoopPlayer.
