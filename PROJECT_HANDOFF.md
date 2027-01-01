@@ -1314,3 +1314,8 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 1. Consultar `53100931238` e `53100931209` no commit `fd38b1e`.
 2. Tratar exclusivamente eventuais erros novos, preservando mudanças isoladas.
 3. Se a pipeline nativa completar com sucesso, verificar os artefatos e avançar para os testes físicos pendentes; manter a Etapa 6 aberta até lá.
+
+
+### Nota documental — critério do alvo Best Part
+- Em `docs/cloud-analysis/PROJECT_DIRECTION_1.md`, a linha que dizia “início do trecho de pico” foi corrigida em 2027-01-01. A referência BitChord e a implementação usam o **centro do segmento de amostra com maior residual menos 0,8 s**; não o início bruto do marcador.
+- Essa alteração apenas remove uma contradição documental. Não altera o algoritmo, os testes ou o transporte.
