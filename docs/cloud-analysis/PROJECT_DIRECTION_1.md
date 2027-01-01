@@ -245,7 +245,7 @@ Nunca usar capa de álbum, Canvas, vídeo de álbum ou Deezer por nome.
 - **Fonte:** gráfico "Mais repetidos" do YouTube. Na interface e na documentação, nunca chamar de reconhecimento de refrão.
 - **Consulta:** `next` com cliente `WEB`, anônima, após 5 s da mesma faixa. O `next` atual do YouTube Music não traz o dado.
 - **Cálculo:** o do BitChord (`B: src/heatmap.rs:134`). O do LastWave cria picos falsos em músicas sem destaque.
-- **Alvo:** início do trecho de pico, menos 0,8 s.
+- **Alvo:** centro do segmento de amostra com maior residual, menos 0,8 s de antecipação para a prévia, conforme a referência BitChord. Não usar o início bruto do marcador.
 - **Válido se:** há destaque, a duração confere em `max(5 s, 5%)`, alvo ≥ 20 s e a mais de 10 s do fim; não é podcast nem ao vivo.
 - **Visível:** nos 12 primeiros segundos após ficar pronto, e ao passar o ponteiro na barra, enquanto a posição estiver a mais de 3 s do alvo. Some após o uso.
 - **Seek:** `AppState::user_seek`. Oculto para convidado sem controle no Listen Together.
