@@ -1273,25 +1273,20 @@ impl Render for Chrome {
             cx,
         );
         let play_box = if g.short { 48. } else { 64. };
-        let play_control = div()
-            .relative()
-            .flex_none()
-            .size(px(play_box))
-            .mx_1()
-            .child(
-                round(
-                    "theater-toggle",
-                    if playing { "PauseIcon" } else { "PlayIcon" },
-                    if g.short { 24. } else { 28. },
-                    play_box,
-                    t(if playing { "player.pause" } else { "player.play" }),
-                    fg,
-                    cx,
-                    call(|st| Box::pin(async move { st.resume_or_toggle().await })),
-                )
-                .primary()
-                .squeeze(Some((px(motion::lerp(32., 18., m3_playing)), px(14.)))),
-            );
+        let play_control = div().relative().flex_none().size(px(play_box)).mx_1().child(
+            round(
+                "theater-toggle",
+                if playing { "PauseIcon" } else { "PlayIcon" },
+                if g.short { 24. } else { 28. },
+                play_box,
+                t(if playing { "player.pause" } else { "player.play" }),
+                fg,
+                cx,
+                call(|st| Box::pin(async move { st.resume_or_toggle().await })),
+            )
+            .primary()
+            .squeeze(Some((px(motion::lerp(32., 18., m3_playing)), px(14.)))),
+        );
 
         let transport = div()
             .flex_none()

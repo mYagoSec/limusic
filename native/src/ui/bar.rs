@@ -1197,7 +1197,13 @@ impl Render for PlayerBar {
                     .h(px(28.))
                     .flex()
                     .justify_center()
-                    .child(super::best_part::pill(self.state.clone(), target, primary, on_primary, false))
+                    .child(super::best_part::pill(
+                        self.state.clone(),
+                        target,
+                        primary,
+                        on_primary,
+                        false,
+                    ))
             }),
         );
         let next = hint(
