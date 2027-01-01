@@ -2,7 +2,14 @@
 
 > Documento vivo de continuidade. Atualizar neste mesmo arquivo em cada marco relevante do desenvolvimento. A verdade operacional é o código e o histórico Git verificados no momento da sessão; este documento preserva contexto, decisões, evidências, pendências e método de retomada.
 
-**Última atualização:** 2026-12-30  
+**Última atualização:** 2027-01-01  
+
+**Estado operacional verificado nesta retomada**
+- Branch: `work/continuity-handoff`; HEAD documental `f6e14807afa15d4b8936e425842da74e23c07938`.
+- Último commit funcional: `f8b5f7781b3c4d7f189b373efd8abc61e4206e15` — snapshot do foreground do tema no Theater, para liberar o borrow de `cx`.
+- PR #1: aberto como Draft contra `dev`; sem merge. Não fazer merge sem aprovação explícita.
+- CI do commit funcional `f8b5f77`: `Checks` `53103545102` e `Native app` `53103545087`, ambos em andamento no momento deste snapshot. Até conclusão, não declarar build nativo nem Setup aprovado.
+- O resultado anterior de Checks `53101784079` (commit `92e9e3`) passou: 986 testes aprovados, 14 ignorados e zero falhas. O Native app correspondente `53101784092` falhou em quatro E0502 no Theater; a correção está em `f8b5f77` e aguarda validação.
 **Repositório:** https://github.com/mYagoSec/limusic  
 **Branch de trabalho inicial:** `work/continuity-handoff`  
 **Branch de integração pretendida:** `dev`  
