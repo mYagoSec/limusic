@@ -970,7 +970,7 @@ impl Render for Chrome {
             theme.background,
             theme.foreground,
             theme.muted_foreground,
-            primary_foreground,
+            theme.primary_foreground,
         );
         let pb = self.playback.read(cx);
         let q = self.queue.read(cx);
@@ -1312,7 +1312,7 @@ impl Render for Chrome {
                         self.state.clone(),
                         target,
                         primary,
-                        theme.primary_foreground,
+                        primary_foreground,
                     ))
             }));
 
