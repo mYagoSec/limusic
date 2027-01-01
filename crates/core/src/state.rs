@@ -4382,9 +4382,8 @@ impl AppState {
             let live = me.queue.lock().await.live;
             {
                 let mut requested = me.best_part_request.lock().unwrap();
-                if requested.as_ref().is_some_and(|(seen, id)| {
-                    *seen == gen && id == &item.video_id
-                }) {
+                if requested.as_ref().is_some_and(|(seen, id)| *seen == gen && id == &item.video_id)
+                {
                     *requested = None;
                 }
             }
@@ -4401,14 +4400,22 @@ impl AppState {
             || self.db.private_session()
             || crate::local::is_local_song(video_id)
         {
-            tracing::debug!(video_id, live, "Best Part lookup skipped by playback or setting guard");
+            tracing::debug!(
+                video_id,
+                live,
+                "Best Part lookup skipped by playback or setting guard"
+            );
             return;
         }
         {
             let mut requested = self.best_part_request.lock().unwrap();
             let key = (gen, video_id.to_owned());
             if requested.as_ref() == Some(&key) {
-                tracing::debug!(video_id, generation = gen, "Best Part lookup already scheduled for this track");
+                tracing::debug!(
+                    video_id,
+                    generation = gen,
+                    "Best Part lookup already scheduled for this track"
+                );
                 return;
             }
             *requested = Some(key);
@@ -4420,7 +4427,10 @@ impl AppState {
             // A guest has no independent seek control; remote-device playback is likewise left
             // alone rather than showing a control for a queue this desktop does not own.
             if me.showing_remote() || me.lt.is_guest().await {
-                tracing::debug!(video_id, "Best Part lookup skipped for remote playback or Listen Together guest");
+                tracing::debug!(
+                    video_id,
+                    "Best Part lookup skipped for remote playback or Listen Together guest"
+                );
                 return;
             }
 
@@ -4429,7 +4439,10 @@ impl AppState {
             let mut heard = Duration::ZERO;
             loop {
                 if me.generation.load(Ordering::SeqCst) != gen {
-                    tracing::debug!(video_id, "Best Part lookup cancelled because the queue changed");
+                    tracing::debug!(
+                        video_id,
+                        "Best Part lookup cancelled because the queue changed"
+                    );
                     return;
                 }
                 let Some(current) = me
@@ -4454,7 +4467,10 @@ impl AppState {
                     break;
                 }
                 if std::time::Instant::now() >= deadline {
-                    tracing::warn!(video_id, "Best Part lookup timed out before five seconds of audible playback");
+                    tracing::warn!(
+                        video_id,
+                        "Best Part lookup timed out before five seconds of audible playback"
+                    );
                     return;
                 }
                 tokio::time::sleep(poll).await;
@@ -4469,16 +4485,26 @@ impl AppState {
                 .await
                 .filter(|item| item.video_id == video_id && !item.is_episode)
             else {
-                tracing::debug!(video_id, "Best Part lookup lost its current track after playback wait");
+                tracing::debug!(
+                    video_id,
+                    "Best Part lookup lost its current track after playback wait"
+                );
                 return;
             };
             let duration = row_secs(&item);
             if !duration.is_finite() || duration < 30.0 {
-                tracing::warn!(video_id, duration_secs = duration, "Best Part unavailable: track duration is missing or too short");
+                tracing::warn!(
+                    video_id,
+                    duration_secs = duration,
+                    "Best Part unavailable: track duration is missing or too short"
+                );
                 return;
             }
             let Some(client) = me.clients.get("WEB") else {
-                tracing::error!(video_id, "Best Part unavailable: public WEB client is missing from the client registry");
+                tracing::error!(
+                    video_id,
+                    "Best Part unavailable: public WEB client is missing from the client registry"
+                );
                 return;
             };
 
@@ -4502,7 +4528,10 @@ impl AppState {
 
             loop {
                 if me.generation.load(Ordering::SeqCst) != gen || me.showing_remote() {
-                    tracing::debug!(video_id, "Best Part lookup cancelled while checking Song/Video counterparts");
+                    tracing::debug!(
+                        video_id,
+                        "Best Part lookup cancelled while checking Song/Video counterparts"
+                    );
                     return;
                 }
 
@@ -4510,10 +4539,8 @@ impl AppState {
                 if let Some(candidate) = candidate {
                     attempted.insert(candidate.clone());
                     tracing::debug!(video_id, lookup_video_id = %candidate, "Best Part querying public replay graph");
-                    match crate::moments::best_part(
-                        &me.db, &me.it, client, &candidate, duration,
-                    )
-                    .await
+                    match crate::moments::best_part(&me.db, &me.it, client, &candidate, duration)
+                        .await
                     {
                         Ok(Some(found)) => {
                             tracing::info!(
@@ -4558,7 +4585,10 @@ impl AppState {
                     .await
                     .filter(|item| item.video_id == video_id && !item.is_episode)
                 else {
-                    tracing::debug!(video_id, "Best Part lookup cancelled while waiting for the counterpart");
+                    tracing::debug!(
+                    video_id,
+                    "Best Part lookup cancelled while waiting for the counterpart"
+                );
                     return;
                 };
                 candidates = best_part_candidates(&fresh);
@@ -4581,7 +4611,10 @@ impl AppState {
                 || me.db.get_setting("best_part").as_deref() == Some("false")
                 || me.db.private_session()
             {
-                tracing::debug!(video_id, "Best Part result discarded because playback or settings changed");
+                tracing::debug!(
+                    video_id,
+                    "Best Part result discarded because playback or settings changed"
+                );
                 return;
             }
             let Some(current) = me.current_item().await else { return };
@@ -4590,10 +4623,19 @@ impl AppState {
                 return;
             }
             if me.current_position() >= target - 3.0 {
-                tracing::debug!(video_id, target_secs = target, position_secs = me.current_position(), "Best Part result arrived after its lead-in");
+                tracing::debug!(
+                    video_id,
+                    target_secs = target,
+                    position_secs = me.current_position(),
+                    "Best Part result arrived after its lead-in"
+                );
                 return;
             }
-            tracing::info!(video_id, target_secs = target, "Best Part publishing target to the native UI");
+            tracing::info!(
+                video_id,
+                target_secs = target,
+                "Best Part publishing target to the native UI"
+            );
             let _ = me.app.emit(
                 "best-part",
                 serde_json::json!({ "videoId": video_id, "targetSeconds": target }),
@@ -8523,8 +8565,16 @@ mod best_part_candidate_tests {
 
     #[test]
     fn does_not_request_an_empty_or_duplicate_counterpart() {
-        let empty = SongItem { video_id: "song-id".into(), counterpart: Some(String::new()), ..Default::default() };
-        let duplicate = SongItem { video_id: "song-id".into(), counterpart: Some("song-id".into()), ..Default::default() };
+        let empty = SongItem {
+            video_id: "song-id".into(),
+            counterpart: Some(String::new()),
+            ..Default::default()
+        };
+        let duplicate = SongItem {
+            video_id: "song-id".into(),
+            counterpart: Some("song-id".into()),
+            ..Default::default()
+        };
         assert_eq!(best_part_candidates(&empty), vec!["song-id".to_owned()]);
         assert_eq!(best_part_candidates(&duplicate), vec!["song-id".to_owned()]);
     }
