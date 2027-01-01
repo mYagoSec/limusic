@@ -1358,3 +1358,9 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Removido o fragmento duplicado/incompleto “The WEB” do comentário de `InnerTube::heatmap` em `crates/innertube/src/endpoints.rs`. A descrição agora informa corretamente que a solicitação usa contexto público mínimo, sem cookies, Visitor ID ou credenciais.
 - Commit documental/comentário: `6828d07377e1b60868d858cd2a15f711151f8fb4` — `docs: tidy anonymous heatmap endpoint comment [skip ci]`. Nenhuma lógica foi alterada.
 - Os workflows correntes continuam validando o commit funcional `92e9e3345822a90c463e2506921992b4a6efdd4c`: Checks `53101784079` e Native app `53101784092`. No instante deste registro, ambos estavam na etapa `cargo test --all` da engine, sem falhas reportadas.
+
+
+### 2027-01-01 — Conferência do crédito de tempo ouvido em seeks
+- Em `crates/core/src/state.rs`, `AppState::user_seek` aplica o seek normal do player; o próximo tick de posição chega a `hear()`.
+- `hear()` só soma tempo ouvido quando o delta entre ticks é positivo e menor que 2 segundos, o player está tocando e não há crossfade. Um seek do Best Part que aparece na interface fica a mais de 3 segundos da posição atual; portanto, o salto de posição não credita o trecho pulado ao tempo ouvido usado pelo scrobbling local.
+- Isso confirma a proteção existente no código, mas não substitui o teste manual de Last.fm/ListenBrainz previsto na matriz de validação. Não marcar o item “Best Part não conta o trecho pulado” como validado em execução real até testar o comportamento no Windows.
