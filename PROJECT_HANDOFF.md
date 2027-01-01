@@ -1576,3 +1576,40 @@ A documentação precisa registrar o mesmo roteiro para a build específica entr
 - Se não aparecer, informar título/artista, modo (normal ou Theater), quanto tempo ficou tocando sem pausa, se era áudio ou vídeo e se a sessão era privada/guest/remota. Não limpar cache nem apagar dados do app para este teste.
 - Se aparecer, mas o clique não mover a reprodução, informar o tempo antes e depois do clique e enviar log/captura relevante. Não marcar como aprovado só porque a pílula foi desenhada.
 
+
+---
+
+## Incidente crítico — Best Part ausente no Setup 6ce2d832 (01/01/2027)
+
+### Resultado do teste do responsável
+O responsável instalou a build 6ce2d832 e confirmou que o restante da reprodução funciona normalmente, mas **nenhum botão/pílula Best Part aparece**, nem no player normal. A configuração best_part estava ligada; ele também desligou e ligou novamente e continuou sem botão. Isso reprova a entrega de Best Part dessa build. Não considerar o recurso validado em Windows.
+
+A smoke CI anterior só demonstrou que a API WEB pública devolveu heatmaps e que o parser calculou pontos para dois IDs fixos. Ela **não** verificou o ID que o aplicativo de fato escolhe ao reproduzir Mr. Brightside, nem a passagem do evento até uma UI real. Os números da smoke, por si só, nunca deveriam ter sido apresentados como prova de que o botão funcionaria no app do responsável.
+
+### Causas concretas encontradas na revisão do código
+1. A busca de Best Part consultava somente o video_id atualmente reproduzido. O modelo SongItem também pode ter uma contraparte pareada Song/Video, conhecida pelo YouTube /next; essa outra versão pode ser a que possui o gráfico público de “Mais repetidos”. A consulta original não tentava esse ID.
+2. Desligar Best Part fazia a tarefa em andamento sair, mas deixava a chave de deduplicação marcada. Ligar novamente só gravava a preferência; não agendava nova consulta para a faixa atual. O usuário relatou explicitamente o teste off/on, portanto esse defeito é relevante e confirmado.
+3. Não havia registro suficiente para diferenciar “nenhum heatmap compatível”, “consulta cancelada”, “alvo publicado” e “evento aplicado pela UI”.
+
+### Correções preparadas na branch de continuidade
+- refresh_best_part agora tenta primeiro o ID ativo e depois a contraparte conhecida, mantendo a validação de duração para não usar indiscriminadamente o tempo de outro corte.
+- Para contas autenticadas, aguarda até cinco segundos (em intervalos de 250 ms) pela contraparte que a consulta paralela de /next ainda pode aprender; troca de faixa/cancelamento continua protegida por geração e identidade.
+- Ao ligar novamente a opção, refresh_best_part_for_current rearma a consulta da faixa atual sem obrigar o usuário a trocar de música.
+- Foram acrescentados logs no lado da busca e no bridge nativo: tentativa, IDs consultados, motivos de descarte, alvo encontrado/publicado, evento recebido e resultado de Playback.apply.
+- Foram adicionados testes unitários para a ordem de tentativa da contraparte e eliminação de IDs vazios/duplicados.
+- O destino ativo permanece na branch work/continuity-handoff. Nenhuma alteração foi feita em dev ou main; PR #1 continua Draft e não foi mergeado.
+
+### Estado da validação da correção
+- Código atual inclui os commits de correção e instrumentação; último commit no momento desta anotação: 3ad6382cb6365b554026a0a2593d3e4a3bbe035c.
+- A primeira CI desse conjunto encontrou exclusivamente diferenças de formatação Rust; os trechos foram corrigidos. A execução para o commit atual precisa terminar com Checks + Native app + Setup + installer smoke antes de qualquer entrega.
+- Ainda não há prova de que a pílula foi renderizada em uma sessão Windows real. Os novos logs servirão para classificar o próximo resultado:
+  - sem log de início: gatilho/guardas de reprodução;
+  - consulta dos IDs sem heatmap compatível: cobertura/contraparte/duração/API;
+  - “Best Part publishing target” sem “Native UI received”: transporte de evento;
+  - “Native UI received” com applied=false: identidade do vídeo ou validação do modelo;
+  - applied=true com alvo: investigar a camada visual/posicionamento/oclusão da barra.
+- Não pedir ao responsável que reinstale o Setup antigo 6ce2. A próxima entrega só deve acontecer quando houver um novo Setup gerado do commit validado, com conteúdo e roteiro de teste próprios descritos na mensagem e neste arquivo.
+
+### Escopo não incluído nesta correção
+- **Spotify Canvas / Animated Artwork não está incluído e não foi implementado** por esta build.
+- O foco imediato permanece corrigir e validar Best Part ponta a ponta; não declarar a funcionalidade entregue até a pílula aparecer e o seek funcionar no app Windows.
