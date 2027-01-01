@@ -965,8 +965,13 @@ impl Render for Chrome {
         // 1 with the chrome on screen, 0 in calm.
         let shown = motion::follow("theater-calm", !calm, FADE, Easing::Linear, false, window, cx);
         let theme = cx.theme();
-        let (primary, bg, tfg, tmuted) =
-            (theme.primary, theme.background, theme.foreground, theme.muted_foreground);
+        let (primary, bg, tfg, tmuted, primary_foreground) = (
+            theme.primary,
+            theme.background,
+            theme.foreground,
+            theme.muted_foreground,
+            primary_foreground,
+        );
         let pb = self.playback.read(cx);
         let q = self.queue.read(cx);
         let now = pb.now.clone();
