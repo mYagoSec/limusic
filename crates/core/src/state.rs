@@ -4586,9 +4586,9 @@ impl AppState {
                     .filter(|item| item.video_id == video_id && !item.is_episode)
                 else {
                     tracing::debug!(
-                    video_id,
-                    "Best Part lookup cancelled while waiting for the counterpart"
-                );
+                        video_id,
+                        "Best Part lookup cancelled while waiting for the counterpart"
+                    );
                     return;
                 };
                 candidates = best_part_candidates(&fresh);
