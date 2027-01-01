@@ -157,7 +157,9 @@ impl Settings {
             rows.push(switch_row(self, "crossfade_manual", true, cx, |_, _, _| {}));
         }
         rows.push(switch_row(self, "best_part", true, cx, |st, on, _| {
-            if !on {
+            if on {
+                st.refresh_best_part_for_current();
+            } else {
                 let _ = st.app.emit("best-part-clear", serde_json::Value::Null);
             }
         }));
