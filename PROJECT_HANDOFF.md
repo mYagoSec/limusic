@@ -1349,7 +1349,7 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 
 **Estado e próximos gates**
 - Os workflows precisam ser confirmados novamente no commit `92e9e3`; não presumir que a formatação corrigida conclui os testes nativos.
-- Após `cargo test (native)), acompanhar karaoke, `limusic-login`, `limusic-native`, import table, NSIS Setup e smoke completo do instalador.
+- Quando `cargo test (native)` passar, acompanhar karaoke, `limusic-login`, `limusic-native`, import table, NSIS Setup e smoke completo do instalador.
 - PR #1 continua Draft e sem merge. Não publicar Setup como release validado.
 - Permanecem pendentes: Best Part V9 em 50 faixas e testes de layout/seek no Windows; LoopPlayer V1/V2 físico, soak e 100 trocas.
 
