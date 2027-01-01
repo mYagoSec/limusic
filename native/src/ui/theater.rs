@@ -416,8 +416,8 @@ impl Stage {
             let now = pb.read(cx).now.as_ref().map(|s| (s.video_id.clone(), s.thumbnail.clone()));
             if now != this.showing {
                 this.showing = now;
-                cx.notify();
             }
+            cx.notify();
         })
         .detach();
         cx.observe(&models.queue, |_, _, cx| cx.notify()).detach();
@@ -483,15 +483,24 @@ impl Stage {
 
 impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = self.playback.read(cx).now.clone();
+        let playback = self.playback.read(cx);
+        let now = playback.now.clone();
+        let best_part = playback.best_part.filter(|target| (playback.song_secs() - *target).abs() > 3.0);
+        drop(playback);
         let video = self.videos.read(cx).on_stage(now.as_ref());
         if self.videos.read(cx).cinema && video {
             return self.cinema(cx).into_any_element();
         }
         let g = geo(window);
         let theme = cx.theme();
-        let (bg, fg, muted, dark) =
-            (theme.background, theme.foreground, theme.muted_foreground, theme.is_dark());
+        let (bg, fg, muted, dark, primary, primary_foreground) = (
+            theme.background,
+            theme.foreground,
+            theme.muted_foreground,
+            theme.is_dark(),
+            theme.primary,
+            theme.primary_foreground,
+        );
         let still = motion::still(cx);
         let enter = motion::enter(cx);
         let l = self.lyrics.read(cx);
@@ -626,7 +635,24 @@ impl Render for Stage {
                         .border_1()
                         .border_color(fg.opacity(0.1)),
                 )
-            });
+            })
+            .children(best_part.map(|target| {
+                div()
+                    .id("theater-best-part")
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(12.))
+                    .flex()
+                    .justify_center()
+                    .child(super::best_part::pill(
+                        self.state.clone(),
+                        target,
+                        primary,
+                        primary_foreground,
+                        true,
+                    ))
+            }));
 
         // What is playing, rising in with each new track (`in:fly y: 10`).
         let id = now.as_ref().map(|n| n.video_id.clone());
@@ -790,11 +816,6 @@ pub struct Chrome {
     wheel: Pixels,
     /// Karaoke's dot, as last drawn.
     karaoke_dot: super::karaoke::Dot,
-    /// Pointer inside the Theater seek row; Best Part remains available while it is inspected.
-    seek_hovered: bool,
-    /// The last Best Part timestamp whose 12-second visibility timer was scheduled.
-    best_part_timer_at: Option<std::time::Instant>,
-    _best_part_task: Option<Task<()>>,
     _minute: Task<()>,
     /// Material You's seek line (D130), white at the rest over a video.
     wave: Entity<super::wave::Wave>,
@@ -814,21 +835,8 @@ impl Chrome {
             let b = bar.read(cx);
             (b.seek.clone(), b.volume.clone())
         };
-        cx.observe(&models.playback, |this, playback, cx| {
+        cx.observe(&models.playback, |this, _, cx| {
             this.art_wave(cx);
-            let best_part_at = playback.read(cx).best_part_at;
-            if best_part_at != this.best_part_timer_at {
-                this.best_part_timer_at = best_part_at;
-                this._best_part_task = best_part_at.and_then(|at| {
-                    let wait = Duration::from_secs(12).saturating_sub(at.elapsed());
-                    (!wait.is_zero()).then(|| {
-                        cx.spawn(async move |this, cx| {
-                            cx.background_executor().timer(wait).await;
-                            this.update(cx, |_, cx| cx.notify()).ok();
-                        })
-                    })
-                });
-            }
             cx.notify()
         })
         .detach();
@@ -893,9 +901,6 @@ impl Chrome {
             up_next: None,
             wheel: px(0.),
             karaoke_dot: super::karaoke::Dot::Off,
-            seek_hovered: false,
-            best_part_timer_at: None,
-            _best_part_task: None,
             _minute: minute,
             wave,
         }
@@ -1019,15 +1024,6 @@ impl Render for Chrome {
             self.up_next = up.clone();
         }
         // Snapshot Best Part before the rest of the Theater render borrows `cx` mutably.
-        let best_part = (!super::select::selection_bar_visible())
-            .then_some(pb.best_part)
-            .flatten()
-            .filter(|target| {
-                let fresh =
-                    pb.best_part_at.is_some_and(|at| at.elapsed() < Duration::from_secs(12));
-                let near = (pb.song_secs() - *target).abs() <= 3.0;
-                !near && (fresh || self.seek_hovered)
-            });
         let up_t = motion::follow(
             "theater-up-next",
             up.is_some(),
@@ -1160,10 +1156,6 @@ impl Render for Chrome {
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
-                .on_hover(cx.listener(|this, on: &bool, _, cx| {
-                    this.seek_hovered = *on;
-                    cx.notify();
-                }))
                 // Fixed slots for the times, or the row twitches as they tick (#463).
                 .child(div().w(px(44.)).flex_none().text_right().child(clock(position)))
                 .child(if crate::theme::extra(cx).material {
@@ -1300,22 +1292,7 @@ impl Render for Chrome {
                 .primary()
                 .squeeze(Some((px(motion::lerp(32., 18., m3_playing)), px(14.)))),
             )
-            .children(best_part.map(|target| {
-                div()
-                    .absolute()
-                    .left(px((play_box - 200.) / 2.))
-                    .bottom(px(play_box + 14.))
-                    .w(px(200.))
-                    .h(px(28.))
-                    .flex()
-                    .justify_center()
-                    .child(super::best_part::pill(
-                        self.state.clone(),
-                        target,
-                        primary,
-                        primary_foreground,
-                    ))
-            }));
+            );
 
         let transport = div()
             .flex_none()

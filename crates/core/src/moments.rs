@@ -26,7 +26,9 @@ pub async fn best_part(
     }
 
     let Some(graph) = it.heatmap(client, video_id).await? else {
-        db.store_best_part(video_id, expected_duration_secs, None, now);
+        // A missing entity can be a transient or changed WEB response, not a successful negative.
+        // Do not poison the persistent cache for seven days; a later playback can retry it.
+        tracing::debug!(video_id, "Best Part: YouTube WEB response had no usable heatmap entity");
         return Ok(None);
     };
     // The same id can appear in a different cut. Don't poison its cache with metadata that does not
@@ -36,6 +38,7 @@ pub async fn best_part(
     }
 
     let target = graph.best_part_secs;
+    tracing::debug!(video_id, duration_secs = expected_duration_secs, target_secs = ?target, "Best Part: replay graph parsed");
     db.store_best_part(video_id, expected_duration_secs, target, now);
     Ok(target)
 }

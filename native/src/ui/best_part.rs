@@ -13,19 +13,19 @@ pub(super) fn pill(
     target_secs: f64,
     background: Hsla,
     foreground: Hsla,
+    prominent: bool,
 ) -> AnyElement {
     div()
         .id("best-part-pill")
         .occlude()
         .flex_none()
         .cursor_pointer()
-        .px_2()
-        .h(gpui::px(28.))
-        .py_1()
+        .h(gpui::px(if prominent { 36. } else { 26. }))
+        .when(prominent, |d| d.px_4().text_sm())
+        .when(!prominent, |d| d.px_2().text_xs())
         .rounded(theme::radius_4xl())
         .bg(background)
         .text_color(foreground)
-        .text_xs()
         .font_weight(FontWeight::MEDIUM)
         .on_click(move |_, _, cx| {
             cx.stop_propagation();

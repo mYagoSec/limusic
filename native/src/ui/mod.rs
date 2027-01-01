@@ -280,9 +280,13 @@ pub fn open(state: Arc<AppState>, mut rx: UnboundedReceiver<Msg>, cx: &mut App) 
                 Msg::Event(name, json) => {
                     let v: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
                     playback.update(cx, |p, cx| {
+                        let best_part_before = p.best_part;
                         if p.apply(&name, &v) {
                             if name == "position" {
-                                cx.emit(crate::model::Tick)
+                                cx.emit(crate::model::Tick);
+                                if p.best_part != best_part_before {
+                                    cx.notify();
+                                }
                             } else {
                                 cx.notify()
                             }

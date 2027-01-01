@@ -194,7 +194,8 @@ impl Db {
                 video_id       TEXT PRIMARY KEY,
                 duration_secs  REAL NOT NULL,
                 target_seconds REAL,
-                fetched_at     INTEGER NOT NULL
+                fetched_at     INTEGER NOT NULL,
+                lookup_version INTEGER NOT NULL DEFAULT 1
             );
             CREATE INDEX IF NOT EXISTS song_moments_fetched_at ON song_moments(fetched_at);
             CREATE TABLE IF NOT EXISTS lyrics_cache (
@@ -304,6 +305,17 @@ impl Db {
         {
             let _ = conn.execute("DELETE FROM song_moments", []);
         }
+        // Version 1 changes the WEB request identity and stops treating a missing graph entity as
+        // a successful miss. Old negative rows may have come from a refused/partial response, so
+        // invalidate those once while retaining already-valid positive seek targets.
+        let _ = conn.execute(
+            "ALTER TABLE song_moments ADD COLUMN lookup_version INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "DELETE FROM song_moments WHERE target_seconds IS NULL AND lookup_version = 0",
+            [],
+        );
         // Migrate pre-Phase-4 DBs that predate the loudness_db column. Errors ("duplicate column")
         // on fresh DBs are expected and ignored — the cache is disposable anyway.
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN loudness_db REAL", []);
@@ -595,12 +607,13 @@ impl Db {
             return;
         }
         let _ = conn.execute(
-            "INSERT INTO song_moments(video_id, duration_secs, target_seconds, fetched_at)
-             VALUES(?1, ?2, ?3, ?4)
+            "INSERT INTO song_moments(video_id, duration_secs, target_seconds, fetched_at, lookup_version)
+             VALUES(?1, ?2, ?3, ?4, 1)
              ON CONFLICT(video_id) DO UPDATE SET
                  duration_secs = excluded.duration_secs,
                  target_seconds = excluded.target_seconds,
-                 fetched_at = excluded.fetched_at",
+                 fetched_at = excluded.fetched_at,
+                 lookup_version = 1",
             rusqlite::params![video_id, duration_secs, target_seconds, now],
         );
         let _ = conn.execute(

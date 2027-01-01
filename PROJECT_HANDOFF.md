@@ -1461,3 +1461,27 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 2. No Windows físico, executar o `Test-LoopPlayer.ps1` instalado junto ao app, com um vídeo local, usando os quatro modos de 60 segundos (o padrão do script). Enviar o relatório `Limusic-LoopPlayer-*.txt` e anotar GPU/driver e o que o usuário observou no Gerenciador de Tarefas.
 3. A partir das medições, decidir se `auto-safe`/OpenGL é seguro ou se o backend deve escolher software/decoding alternativo; não escolher por suposição.
 4. Em seguida, fechar a validação Best Part V9/UI/seek no Windows. Só então atualizar os gates e escolher a próxima etapa de produto.
+
+
+---
+
+### 2027-01-01 — Best Part: corrigir consulta, cache e apresentação
+
+**Relato do Windows físico**
+- O usuário confirmou que o botão não aparecia em nenhuma das faixas testadas. O diagnóstico LoopPlayer informado separadamente: OpenGL + auto-safe e OpenGL + software decode falharam sem frame em 30 s; os dois modos software entregaram aproximadamente 30 FPS e liberaram o renderer. LoopPlayer continua separado desta correção.
+
+**Causas e correções**
+- A identidade WEB usada na consulta pública do YouTube estava com User-Agent Firefox. O perfil WEB agora usa desktop Chromium, alinhado à identidade WEB usada pela implementação de referência BitChord; o client ID e a versão mantêm-se explícitos.
+- Resposta sem entidade de heatmap (incluindo resposta WEB incompleta ou alterada) não é mais persistida como resultado negativo por sete dias. Só um gráfico parseado, que não tenha pico válido, pode criar cache negativo.
+- Migração lookup_version: remove uma vez os registros negativos legados, potencialmente produzidos por respostas incompletas; preserva alvos positivos anteriores. Novos registros são gravados com versão 1.
+- O controle não expira após 12 segundos. Continua disponível até o alvo ser alcançado (margem de 3 s), ser descartado ou a faixa mudar. O evento de posição agora notifica as views quando o modelo limpa o alvo.
+- A barra normal mantém a pílula compacta acima dos controles. O Theater passa a exibir a apresentação maior sobre a própria capa, ancorada na borda inferior, em vez de acima do Play/Pause.
+
+**Testes adicionados**
+- Identidade WEB: client ID 1 e Chromium UA.
+- Parser: dois gráficos reais públicos (Mr. Brightside e Strobe, capturados no código de referência BitChord) além dos testes sintéticos existentes.
+- Ainda é obrigatório confirmar resposta WEB ao vivo, 50 faixas reais, layout/seek no Windows e regressões de scrobbling. CI não substitui a validação física.
+
+**Estado**
+- Implementação commitada na branch de trabalho work/continuity-handoff; PR #1 continua Draft para dev, sem merge.
+- Não declarar o Best Part validado até a CI e uma demonstração funcional em música real no Windows.

@@ -156,6 +156,9 @@ mod tests {
         }
         assert!(clients.get(METADATA_CLIENT).is_some());
         assert!(clients.get(LYRICS_TIMED_CLIENT).is_some());
+        let web = clients.get("WEB").expect("public watch-page client");
+        assert_eq!(web.client_id, "1");
+        assert!(web.user_agent.contains("Chrome/140.0.0.0"), "WEB watch-page requests need the desktop Chromium identity");
     }
 
     #[test]

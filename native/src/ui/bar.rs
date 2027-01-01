@@ -52,9 +52,6 @@ pub struct PlayerBar {
     artist: Scroll,
     /// Karaoke's dot on the lyrics button, as last drawn.
     karaoke_dot: super::karaoke::Dot,
-    /// The last Best Part timestamp whose 12-second visibility timer was scheduled.
-    best_part_timer_at: Option<std::time::Instant>,
-    _best_part_task: Option<Task<()>>,
 }
 
 thread_local! {
@@ -300,19 +297,6 @@ impl PlayerBar {
         let volume = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(vol));
 
         cx.observe_in(&playback, window, |this, pb, window, cx| {
-            let best_part_at = pb.read(cx).best_part_at;
-            if best_part_at != this.best_part_timer_at {
-                this.best_part_timer_at = best_part_at;
-                this._best_part_task = best_part_at.and_then(|at| {
-                    let wait = std::time::Duration::from_secs(12).saturating_sub(at.elapsed());
-                    (!wait.is_zero()).then(|| {
-                        cx.spawn_in(window, async move |this, cx| {
-                            cx.background_executor().timer(wait).await;
-                            this.update_in(cx, |_, _, cx| cx.notify()).ok();
-                        })
-                    })
-                });
-            }
             let vol = pb.read(cx).volume as f32;
             if !this.volume_held {
                 this.volume.update(cx, |s, cx| {
@@ -377,8 +361,6 @@ impl PlayerBar {
             title: Scroll::default(),
             artist: Scroll::default(),
             karaoke_dot: super::karaoke::Dot::Off,
-            best_part_timer_at: None,
-            _best_part_task: None,
         }
     }
 
@@ -798,16 +780,7 @@ impl Render for PlayerBar {
         let error = pb.error.clone();
         // Snapshot Best Part while Playback is borrowed. Only the target survives this point,
         // so the Playback borrow ends before listeners and animations need mutable `cx`.
-        let best_part = (!super::select::selection_bar_visible())
-            .then_some(pb.best_part)
-            .flatten()
-            .filter(|target| {
-                let fresh = pb
-                    .best_part_at
-                    .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(12));
-                let near = (pb.song_secs() - *target).abs() <= 3.0;
-                !near && (fresh || self.seek_row.read(cx).hovered)
-            });
+        let best_part = pb.best_part.filter(|target| (pb.song_secs() - *target).abs() > 3.0);
         let (shuffle, repeat) = (q.shuffle, q.repeat.clone());
         let dynamic = shuffle && q.dynamic;
         // The ∞ by the title: autoplay added this track. Matched on the id, so a moment where the
@@ -1224,7 +1197,7 @@ impl Render for PlayerBar {
                     .h(px(28.))
                     .flex()
                     .justify_center()
-                    .child(super::best_part::pill(self.state.clone(), target, primary, on_primary))
+                    .child(super::best_part::pill(self.state.clone(), target, primary, on_primary, false))
             }),
         );
         let next = hint(
