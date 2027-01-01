@@ -4485,9 +4485,9 @@ impl AppState {
                     return;
                 }
 
-                if let Some(candidate) =
-                    candidates.into_iter().find(|id| attempted.insert(id.clone()))
-                {
+                let candidate = candidates.iter().find(|id| !attempted.contains(*id)).cloned();
+                if let Some(candidate) = candidate {
+                    attempted.insert(candidate.clone());
                     tracing::debug!(video_id, lookup_video_id = %candidate, "Best Part querying public replay graph");
                     match crate::moments::best_part(
                         &me.db, &me.it, client, &candidate, duration,
@@ -8497,15 +8497,15 @@ mod best_part_candidate_tests {
             counterpart: Some("video-id".into()),
             ..Default::default()
         };
-        assert_eq!(best_part_candidates(&item), ["song-id", "video-id"]);
+        assert_eq!(best_part_candidates(&item), vec!["song-id".to_owned(), "video-id".to_owned()]);
     }
 
     #[test]
     fn does_not_request_an_empty_or_duplicate_counterpart() {
         let empty = SongItem { video_id: "song-id".into(), counterpart: Some(String::new()), ..Default::default() };
         let duplicate = SongItem { video_id: "song-id".into(), counterpart: Some("song-id".into()), ..Default::default() };
-        assert_eq!(best_part_candidates(&empty), ["song-id"]);
-        assert_eq!(best_part_candidates(&duplicate), ["song-id"]);
+        assert_eq!(best_part_candidates(&empty), vec!["song-id".to_owned()]);
+        assert_eq!(best_part_candidates(&duplicate), vec!["song-id".to_owned()]);
     }
 }
 
