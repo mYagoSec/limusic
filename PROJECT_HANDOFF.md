@@ -1280,3 +1280,37 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - `Native app`, execução `52947575317`, no mesmo commit: continuava em `cargo test (native)` no momento do checkpoint. Já passaram preparação MSVC/libmpv, formatação da engine, scripts, `cargo test --all (engine)`, `cargo check -p player --examples`, build do diagnóstico LoopPlayer, smoke de MP4 em software renderer, clippy da engine e `cargo fmt --check (native)`.
 - Nenhum resultado de `cargo test (native)`, karaoke, build nativo, import table, packaging ou smoke do Setup é declarado aqui; essas etapas ainda não haviam concluído.
 - Próxima ação: obter o resultado de `cargo test (native)` em `52947575317`. Se passar, acompanhar o restante da pipeline até Setup; se falhar, ler o log e corrigir apenas o erro real.
+
+
+---
+
+### 2027-01-01 — Correção de tipo da linha de seek no Theater e nova validação
+
+**Resultado do CI anterior**
+- O workflow `Native app` `52947575317`, no commit de código `ffdb4b45c32af8dbbf7910c4b7cc436e5c60706e`, terminou com falha em `cargo test (native)`.
+- As etapas anteriores passaram, incluindo `cargo fmt --check (native)`, testes e Clippy da engine, compilação dos exemplos e smoke local de MP4 do LoopPlayer em software renderer.
+- O compilador não repetiu os erros de borrow E0502/E0500 nem o erro E0599 que motivaram `ffdb4b4`. A falha restante foi um único E0308 em `native/src/ui/theater.rs`: o ramo LIVE de `seek_row` retornava `Div`, enquanto o ramo com seek/hover retornava `Stateful<Div>` após receber o ID `theater-seek-row-hover`.
+
+**Correção**
+- Commit: `fd38b1e1534cbfc168e096eb5af9b7de28f69032` — `fix(native): normalize theater seek row element type`.
+- Arquivo: `native/src/ui/theater.rs`.
+- Os dois ramos da expressão condicional agora chamam `.into_any_element()`, uniformizando o resultado como `AnyElement`; o ramo com seek mantém o ID estável e seu listener `.on_hover`.
+- A API foi confirmada no código vendorizado do GPUI, `native/vendor/gpui-fast/src/element.rs`: `IntoElement::into_any_element` converte elementos em `AnyElement`. Não houve mudança de dependências, lógica de áudio, fila, transporte, cache ou LoopPlayer.
+
+**CI no commit `fd38b1e` — pendente neste registro**
+- `Native app`, execução `53100931238`: iniciada em 2027-01-01; estava em andamento no momento deste registro.
+- `Checks`, execução `53100931209`: iniciada em 2027-01-01; estava em andamento no momento deste registro.
+- Não declarar `cargo test (native)`, karaoke, builds Windows, import-table check, NSIS Setup ou smoke do instalador aprovados até seus resultados reais.
+- O PR #1 permanece aberto como Draft, contra `dev`; não fazer merge sem aprovação explícita.
+
+**Pendências preservadas**
+- Resolver qualquer falha reportada nos novos workflows e acompanhar a pipeline até o resultado final do Setup, sem ignorar etapas puladas.
+- A validação visual/funcional no Windows físico, incluindo Theater, hover e seek, ainda não foi feita nesta rodada.
+- Best Part V9 — amostra real de 50 faixas, cobrindo áudio e vídeo — continua pendente. Testes sintéticos não substituem esse gate.
+- Os gates de hardware do LoopPlayer (matriz de quatro modos, sessão prolongada, memória/recursos e 100 trocas) continuam pendentes; smoke em CI não os aprova.
+- Não declarar a Etapa 6 concluída nem publicar um Setup como release validado antes de fechar os gates aplicáveis.
+
+**Próxima retomada**
+1. Consultar `53100931238` e `53100931209` no commit `fd38b1e`.
+2. Tratar exclusivamente eventuais erros novos, preservando mudanças isoladas.
+3. Se a pipeline nativa completar com sucesso, verificar os artefatos e avançar para os testes físicos pendentes; manter a Etapa 6 aberta até lá.
