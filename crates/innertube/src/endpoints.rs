@@ -344,7 +344,7 @@ impl InnerTube {
     /// What the uploader wrote under `video_id`. `client` is the WEB client: this is YouTube's own
     /// watch page, YouTube Music's `next` and `/player` carry none of it (live-checked 2026-12-27,
     /// 95 KB). Anonymous: nothing in it is the account's.
-    /// Anonymous youtube.com WEB `/next` metadata for the most-replayed heatmap. The WEB
+    /// Anonymous youtube.com WEB `/next` metadata for the most-replayed heatmap.
     /// No visitor data or account credentials are attached: the transport sends a minimal public
     /// WEB context without cookies, Visitor ID, or account-authentication headers.
     pub async fn heatmap(
