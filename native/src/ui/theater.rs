@@ -1018,6 +1018,16 @@ impl Render for Chrome {
         if up.is_some() {
             self.up_next = up.clone();
         }
+        // Snapshot Best Part before the rest of the Theater render borrows `cx` mutably.
+        let best_part = (!super::select::selection_bar_visible())
+            .then_some(pb.best_part)
+            .flatten()
+            .filter(|target| {
+                let fresh =
+                    pb.best_part_at.is_some_and(|at| at.elapsed() < Duration::from_secs(12));
+                let near = (pb.song_secs() - *target).abs() <= 3.0;
+                !near && (fresh || self.seek_hovered)
+            });
         let up_t = motion::follow(
             "theater-up-next",
             up.is_some(),
@@ -1270,15 +1280,6 @@ impl Render for Chrome {
             window,
             cx,
         );
-        let best_part = (!super::select::selection_bar_visible())
-            .then_some(pb.best_part)
-            .flatten()
-            .filter(|target| {
-                let fresh =
-                    pb.best_part_at.is_some_and(|at| at.elapsed() < Duration::from_secs(12));
-                let near = (pb.song_secs() - *target).abs() <= 3.0;
-                !near && (fresh || self.seek_hovered)
-            });
         let play_box = if g.short { 48. } else { 64. };
         let play_control = div()
             .relative()
