@@ -5,11 +5,11 @@
 **Última atualização:** 2027-01-01  
 
 **Estado operacional verificado nesta retomada**
-- Branch: `work/continuity-handoff`; confirmar a ponta documental no GitHub ao retomar, pois este arquivo gera novos commits `[skip ci]` a cada checkpoint.
-- Último commit funcional: `f8b5f7781b3c4d7f189b373efd8abc61e4206e15` — snapshot do foreground do tema no Theater, para liberar o borrow de `cx`.
+- Branch: `work/continuity-handoff`; confirme o HEAD documental no GitHub ao retomar, pois este arquivo gera novos commits `[skip ci]` a cada checkpoint.
+- Último commit funcional: `61246f59f93b2066ab00c597c3fb83ef7131c59d` — move o snapshot de Best Part para antes dos callbacks/animações do Theater, permitindo encerrar o borrow de Playback.
 - PR #1: aberto como Draft contra `dev`; sem merge. Não fazer merge sem aprovação explícita.
-- CI do commit funcional `f8b5f77`: `Checks` `53103545102` e `Native app` `53103545087`, ambos em andamento no momento deste snapshot. Até conclusão, não declarar build nativo nem Setup aprovado.
-- O resultado anterior de Checks `53101784079` (commit `92e9e3`) passou: 986 testes aprovados, 14 ignorados e zero falhas. O Native app correspondente `53101784092` falhou em quatro E0502 no Theater; a correção está em `f8b5f77` e aguarda validação.
+- CI do commit funcional `61246f5`: `Checks` `53105002645` e `Native app` `53105002658`, iniciados em 2027-01-01 e em andamento no momento deste snapshot. Não declarar compilação nativa nem Setup aprovados antes do resultado final.
+- No commit anterior `f8b5f77`, Checks `53103545102` passaram: 986 testes aprovados, 14 ignorados, zero falhas; exemplos e Clippy também passaram. O Native app `53103545087` falhou em quatro E0502: o snapshot de tema foi corrigido, mas Playback ainda ficava emprestado até o botão Best Part, atravessando quatro chamadas com `cx` mutável. A correção está em `61246f5` e aguarda nova validação.
 **Repositório:** https://github.com/mYagoSec/limusic  
 **Branch de trabalho inicial:** `work/continuity-handoff`  
 **Branch de integração pretendida:** `dev`  
@@ -1391,3 +1391,32 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - `Checks` `53103545102` e `Native app` `53103545087` foram iniciados no commit `f8b5f77`. A pipeline deve confirmar esta correção antes de se declarar compilação nativa aprovada.
 - PR #1 continua Draft, aberto contra `dev`, sem merge.
 - Persistem os gates manuais: UI/seek do Best Part no Windows, amostra V9 real de 50 faixas e testes físicos V1/V2/soak/100 trocas do LoopPlayer.
+
+
+---
+
+### 2027-01-01 — Theater: liberar o borrow de Playback antes dos controles
+
+**Resultado do CI do commit `f8b5f77`**
+- `Checks` `53103545102`: sucesso. 986 testes aprovados, 14 ignorados, zero falhas; formatação, testes de workspace, exemplos e Clippy concluíram.
+- `Native app` `53103545087`: falha em `cargo test (native)`; as etapas anteriores passaram, incluindo engine, exemplos, Clippy, formatação nativa, build e smoke MP4 local do LoopPlayer em software renderer.
+- O erro continuou em quatro `E0502` em `native/src/ui/theater.rs`, linhas 1028, 1186, 1236 e 1271. A origem não era mais `cx.theme()`: era `let pb = self.playback.read(cx)`, cujo último uso ainda estava na expressão tardia que construía o Best Part (`pb.best_part`, `pb.best_part_at` e `pb.song_secs()` perto da linha 1274). Isso mantinha o borrow imutável ativo sobre chamadas de UI que necessitam de `cx` mutável.
+- Karaoke, builds finais, import-table, empacotamento e smoke do instalador foram pulados; não declarar essas etapas aprovadas.
+
+**Correção**
+- Commit funcional: `61246f59f93b2066ab00c597c3fb83ef7131c59d` — `fix(native): snapshot theater Best Part before interactive callbacks`.
+- Arquivo: `native/src/ui/theater.rs`.
+- O cálculo de `best_part` foi movido para logo depois do snapshot inicial do estado de Up Next, antes de `motion::follow`, callbacks e controles. Os únicos usos do `Playback` local agora terminam nesse snapshot; o layout posterior recebe apenas `Option<f64>`.
+- A leitura antecipada conserva o mesmo critério: seleção múltipla esconde a pílula; o alvo só aparece se novo (12 s) ou durante hover e se estiver a mais de 3 s da posição atual.
+- Nenhuma lógica do player, fila, seek, crossfade, transporte, cache, dependência ou LoopPlayer foi alterada.
+
+**Nova validação**
+- `Checks` `53105002645` e `Native app` `53105002658` foram iniciados no commit `61246f5`. Ambos estavam em andamento no momento deste registro.
+- A nova pipeline precisa confirmar `cargo test (native)` antes que karaoke, build Windows, import table, NSIS Setup e smoke do instalador possam ser considerados aprovados.
+- PR #1 continua Draft, aberto contra `dev`, sem merge.
+
+**Pendências preservadas**
+- Best Part V9 com 50 faixas reais (áudio e vídeo), resposta real do YouTube e regressões de UI/seek no Windows.
+- Testes visuais Theater/barra (novas e clássicas, layouts, hover e frame probes) no Windows físico.
+- LoopPlayer V1/V2 físico: quatro combinações de render/decodificação; depois soak de 60 minutos, memória/CPU/GPU, 100 trocas e liberação de recursos.
+- Não declarar Etapa 6 concluída nem publicar Setup como release validado antes de fechar os gates manuais aplicáveis.
