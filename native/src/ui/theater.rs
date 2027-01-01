@@ -1291,7 +1291,6 @@ impl Render for Chrome {
                 )
                 .primary()
                 .squeeze(Some((px(motion::lerp(32., 18., m3_playing)), px(14.)))),
-            )
             );
 
         let transport = div()

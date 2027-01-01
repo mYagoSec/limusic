@@ -7,7 +7,7 @@ use limusic_core::state::AppState;
 
 use crate::{i18n::t, theme};
 
-/// A floating, non-layout-affecting action. Its parent positions it over the Play/Pause control.
+/// Shared Best Part action, styled compactly for the player bar or prominently over Theater artwork.
 pub(super) fn pill(
     state: Arc<AppState>,
     target_secs: f64,
