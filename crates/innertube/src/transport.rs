@@ -1107,7 +1107,8 @@ mod tests {
 
     #[tokio::test]
     async fn public_heatmap_request_uses_anonymous_web_identity() {
-        let server = crate::test_server::MockServer::start(|_| (200, r#"{"frameworkUpdates":{}}"#.into()));
+        let server =
+            crate::test_server::MockServer::start(|_| (200, r#"{"frameworkUpdates":{}}"#.into()));
         let session = Session {
             cookie: Some("SAPISID=must-not-leave".into()),
             visitor_data: Some("visitor-must-not-leave".into()),
