@@ -3,13 +3,17 @@
 > Documento vivo de continuidade. Atualizar neste mesmo arquivo em cada marco relevante do desenvolvimento. A verdade operacional é o código e o histórico Git verificados no momento da sessão; este documento preserva contexto, decisões, evidências, pendências e método de retomada.
 
 **Última atualização:** 2027-01-01  
-
+ 
 **Estado operacional verificado nesta retomada**
-- Branch: `work/continuity-handoff`; confirme o HEAD documental no GitHub ao retomar, pois este arquivo gera novos commits `[skip ci]` a cada checkpoint.
-- Último commit funcional: `61246f59f93b2066ab00c597c3fb83ef7131c59d` — move o snapshot de Best Part para antes dos callbacks/animações do Theater, permitindo encerrar o borrow de Playback.
+- Branch: `work/continuity-handoff`.
+- Último commit funcional validado: `6ce2d832b7ec7ec5a8373eedbec63b07d0baf691` (Best Part, consulta WEB anônima, modelo e UI normal/Theater).
 - PR #1: aberto como Draft contra `dev`; sem merge. Não fazer merge sem aprovação explícita.
-- CI do commit funcional `61246f5`: `Checks` `53105002645` e `Native app` `53105002658`, iniciados em 2027-01-01 e em andamento no momento deste snapshot. Não declarar compilação nativa nem Setup aprovados antes do resultado final.
-- No commit anterior `f8b5f77`, Checks `53103545102` passaram: 986 testes aprovados, 14 ignorados, zero falhas; exemplos e Clippy também passaram. O Native app `53103545087` falhou em quatro E0502: o snapshot de tema foi corrigido, mas Playback ainda ficava emprestado até o botão Best Part, atravessando quatro chamadas com `cx` mutável. A correção está em `61246f5` e aguarda nova validação.
+- Workflow Checks: `53124608834` — sucesso.
+- Workflow Native app: `53124608718` — sucesso, incluindo `cargo fmt --check (native)`, `cargo test (native)` (368 aprovados), Karaoke (86 aprovados), builds Windows x64, import-table, pacote, criação NSIS Setup e smoke de instalação/desinstalação.
+- Live YouTube Best Part smoke: sucesso com os IDs conhecidos. Mr. Brightside (`m2zUrruKjDQ`): gráfico 223 s, alvo 58,30 s. Strobe (`9P5gQXslr0`): gráfico 635 s, alvo 402,43 s.
+- Setup gerado: artifact `limusic-native-windows-setup`, ID `18396063953`, execução `53124608718`; ZIP SHA-256 `87e10a7cf2ed1159c065b6a4abb811028c184b0af7a1c6a3a44ebe97395c1c63`; Setup extraído com 76.006.487 bytes e SHA-256 `8e795cbc6827585ef7644df882233dae895c498b42a67f3800a60feca0dcc9a1`. O ZIP contém exclusivamente `limusic-native-setup.exe`.
+- Smoke do instalador: sucesso. Testou o encerramento apenas do processo do fork (preservando outro processo upstream homônimo), instalação, self-check, desinstalação e preservação dos dados/canaries upstream.
+- A CI não substitui validação visual/interativa no Windows físico. O botão Best Part, seu seek real e o layout em ambas as interfaces ainda precisam ser vistos no app instalado.
 **Repositório:** https://github.com/mYagoSec/limusic  
 **Branch de trabalho inicial:** `work/continuity-handoff`  
 **Branch de integração pretendida:** `dev`  
@@ -1500,3 +1504,75 @@ Comece pela verificação do estado atual do repositório e do código. Só depo
 - Playback model now clears a suggestion on reaching that lead-in, and rejects a delayed event if the position has already passed it.
 - Normal player and Theater rendering now require the suggested point to still be ahead of the current position; a late/stale target can no longer reappear after the listener passes it.
 - Added regression tests for a delayed event arriving after the target and a position update that passes the target.
+
+
+### Regra obrigatória para toda entrega de Setup/build instalável
+
+Sempre que um Setup, instalador ou build executável for enviado ao responsável, a mensagem de entrega e este handoff devem acompanhar o arquivo com um roteiro de teste explícito. Nunca enviar somente o link, dizer genericamente “teste o Setup” ou apresentar a aprovação da CI como prova de que a interface funciona.
+
+Cada entrega precisa informar:
+1. **Identificação:** nome exato do arquivo, versão/commit/branch, plataforma e hash/tamanho quando disponíveis.
+2. **O que está dentro:** executáveis, bibliotecas, ferramentas auxiliares e scripts instalados; separar o que é novo nesta versão do que já existia.
+3. **O que mudou:** funcionalidades implementadas nesta build, com localização na interface e comportamento esperado.
+4. **Como testar:** passos numerados e concretos, incluindo pré-condições, onde clicar/abrir, o que reproduzir, quanto esperar e qual resultado observar.
+5. **Critério de aprovação:** o que comprova que cada item passou; quando relevante, incluir faixas/tempos/valores esperados.
+6. **Limites e pendências:** o que não foi implementado, o que não se aplica a determinado cenário e o que CI não validou.
+7. **Retorno útil:** pedir apenas as evidências necessárias quando um teste falhar (faixa, modo normal/Theater, ponto da reprodução, mensagem/log/captura pertinente).
+
+A documentação precisa registrar o mesmo roteiro para a build específica entregue, de forma que outra conversa consiga continuar sem redescobrir o conteúdo do instalador. Não declarar um recurso “funcional no Windows” apenas porque compilou ou passou testes de unidade/CI.
+
+### Roteiro de teste da entrega Windows — Setup 6ce2d832
+
+**Arquivo entregue**
+- Nome: `limusic-native-setup.exe`.
+- Build: `mYagoSec/limusic`, branch `work/continuity-handoff`, commit `6ce2d832b7ec7ec5a8373eedbec63b07d0baf691`.
+- Plataforma: Windows x64; instalador NSIS por usuário (não requer instalação global como administrador).
+- SHA-256 do Setup: `8e795cbc6827585ef7644df882233dae895c498b42a67f3800a60feca0dcc9a1`; tamanho: 76.006.487 bytes.
+- Artifact de CI: `limusic-native-windows-setup`, ID `18396063953`, run `53124608718`; o ZIP de CI contém somente o Setup e tem SHA-256 `87e10a7cf2ed1159c065b6a4abb811028c184b0af7a1c6a3a44ebe97395c1c63`.
+
+**Conteúdo instalado pelo NSIS**
+- `limusic-native.exe`: aplicativo desktop nativo do fork, incluindo as alterações de Best Part descritas abaixo e as funcionalidades já existentes da base.
+- `limusic-login.exe`: componente de login usado pelo aplicativo.
+- `limusic-loop-test.exe` e `Test-LoopPlayer.ps1`: ferramenta/script de diagnóstico do LoopPlayer já existente no projeto; é independente do Best Part e não é necessário executar esse diagnóstico para testar a nova funcionalidade desta entrega.
+- `libmpv-2.dll` e runtimes Visual C++ (`vcruntime140*.dll`, `msvcp140*.dll`).
+- Atalho próprio no Menu Iniciar, pasta `%LOCALAPPDATA%\\Programs\\Limusic mYagoSec`, registro de desinstalação e protocolo próprio `limusic-myagosec://`. Não substitui nem desinstala a instalação upstream do LiMusic.
+- Se o executável do fork estiver aberto durante a atualização, o Setup oferece **Kill Limusic and continue**. O comando limita o encerramento ao caminho do executável instalado pelo fork; a CI confirmou que outro processo upstream com o mesmo nome é preservado.
+
+**Funcionalidade nova desta entrega: Best Part (trecho mais repetido)**
+- Consulta o heatmap público de “Mais repetidos” do YouTube usando identidade WEB anônima. Não usa cookies da conta, Authorization nem Visitor ID para essa consulta.
+- A consulta só começa depois de cinco segundos de reprodução efetivamente ouvida da faixa; não é simplesmente cinco segundos desde que a música foi selecionada.
+- Quando existe um gráfico utilizável e compatível com a duração da faixa, o app calcula o alvo e apresenta uma pílula clicável.
+- No player normal, a pílula é compacta e fica acima dos controles de transporte.
+- No Theater, a pílula é maior e aparece sobre a arte/capa, alinhada ao centro na borda inferior.
+- Clicar na pílula executa `user_seek` para o alvo calculado. A sugestão some ao ser usada, quando faltam três segundos para alcançar o alvo, quando ele passa ou quando a faixa muda; uma resposta atrasada não deve fazer a pílula reaparecer.
+- O recurso é ligado por padrão; a configuração `best_part=false` o desativa.
+- Não aparece em arquivos locais, transmissões ao vivo, sessão privada, podcasts/episódios, convidados ou reprodução remota; também não aparece se o YouTube não fornecer um heatmap aproveitável, se a duração não corresponder ou se não houver um pico válido. Portanto, ausência em uma faixa qualquer não prova falha isoladamente.
+
+**Teste manual solicitado no Windows**
+1. Instalar/atualizar com este `Setup.exe`. Se o fork estiver aberto, confirmar que o Setup oferece **Kill Limusic and continue**; usar o botão e seguir com a instalação. Se não estiver aberto, a página pode ser pulada. O teste automatizado de CI já cobriu instalação, mas este passo confirma o fluxo na máquina de destino.
+2. Abrir **Limusic (mYagoSec)** pelo Menu Iniciar e iniciar uma faixa normal do YouTube Music — não arquivo local, live, podcast ou sessão privada. Deixar tocar continuamente por pelo menos cinco segundos; a consulta pode levar mais tempo dependendo da resposta de rede.
+3. Primeiro caso de referência: pesquisar e tocar **The Killers — Mr. Brightside**. O smoke test ao vivo da CI usou o vídeo YouTube ID `m2zUrruKjDQ`, duração de gráfico 223 s e alvo de referência em aproximadamente **58,30 s**. Confirmar se a pílula compacta aparece acima dos controles antes desse ponto.
+4. Clicar em **Best Part**. Resultado esperado: a linha do tempo salta para aproximadamente 58 s, perto do início do trecho mais repetido. A pílula deve desaparecer depois de usada.
+5. Testar o Theater com uma faixa elegível cujo Best Part já foi carregado: abrir o Theater antes de chegar ao alvo. Resultado esperado: pílula maior sobre a parte inferior da capa. Clicar nela também deve fazer seek ao mesmo ponto.
+6. Testar a limpeza: trocar para outra faixa antes de clicar e confirmar que a sugestão da faixa anterior desaparece. Numa reprodução em que o alvo seja alcançado/passe, confirmar que a pílula não reaparece.
+7. Caso Mr. Brightside não retorne o mesmo vídeo/ID pela busca da conta ou não mostre botão, repetir com **deadmau5 — Strobe**. A smoke CI usou ID `9P5gQXslrR0`, gráfico 635 s e alvo de referência em aproximadamente **402,43 s**. A comparação exata depende de o app resolver para esse mesmo upload/versão e de o YouTube ainda disponibilizar o gráfico.
+
+**O que a CI desta build comprovou**
+- O teste ao vivo consultou com sucesso os dois vídeos de referência e extraiu os alvos 58,30 s e 402,43 s.
+- A suíte nativa passou com 368 testes; Karaoke com 86; os testes da engine passaram; formatação nativa, builds Windows x64, verificação da import table, criação do NSIS Setup e smoke de instalação/self-check/desinstalação passaram.
+- Os testes de modelo cobrem evento atrasado, limpeza depois do alvo e limpeza ao trocar de faixa.
+- O smoke do instalador validou a ação Kill por caminho exato e preservação do upstream.
+
+**O que ainda NÃO está comprovado e precisa do teste físico**
+- A aparição real da pílula no player normal e no Theater da máquina do responsável.
+- O clique e seek real no app interativo, incluindo estabilidade visual e posição correta.
+- A resolução da busca do app para exatamente os IDs utilizados na smoke da CI. Os tempos de referência só são comparáveis quando o mesmo upload é tocado.
+- A amostra ampla V9 de 50 faixas reais (áudio e vídeo), teste do crédito de tempo ouvido/scrobbling e regressões de Theater/seek.
+- Os testes físicos independentes do LoopPlayer: quatro modos de renderização/decodificação, soak de 60 minutos e 100 trocas/liberações. O script acompanha o Setup, mas não foi executado nesta etapa pelo teste de Best Part.
+- Esta entrega **não** adiciona ainda Animated Artwork, Artist Hero Video, provedores Apple/Tidal/Spotify, nem representa validação completa de vidro/blur ou de todos os caminhos de reprodução do aplicativo.
+
+**Como relatar um resultado**
+- Se o botão aparecer e o seek funcionar, informar se passou no player normal e no Theater, e se a posição ficou próxima ao alvo.
+- Se não aparecer, informar título/artista, modo (normal ou Theater), quanto tempo ficou tocando sem pausa, se era áudio ou vídeo e se a sessão era privada/guest/remota. Não limpar cache nem apagar dados do app para este teste.
+- Se aparecer, mas o clique não mover a reprodução, informar o tempo antes e depois do clique e enviar log/captura relevante. Não marcar como aprovado só porque a pílula foi desenhada.
+
