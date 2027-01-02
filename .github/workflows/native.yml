@@ -1,41 +1,24 @@
 name: Native app
 
-# The app (native/), built, tested and packed on every push to dev and every pull request into it.
-# Not a release: nothing here signs, publishes or touches a latest.json. native-release.yml calls
-# this same build for the releases (D86) and does the signing and publishing in a job of its own.
-# checks.yml tests the engine beside it.
+# Windows 10/11 x64 only. Every pull-request update runs the native tests, builds both executables,
+# checks the Windows import table, creates the NSIS Setup.exe, then installs, launches and uninstalls
+# that Setup on a clean Windows runner while checking that the upstream app and user data are untouched.
+# No Linux or macOS product builds, installers or portable archives are produced.
 #
-# Linux and Windows. macOS has a run of its own, native-macos.yml, because GitHub often has no Mac
-# to give (D135): what is said below holds for it too.
+# This is a test pipeline, not a release: it does not sign, publish or enable automatic updates.
+# The Setup artifact is named limusic-native-windows-setup and contains limusic-native-setup.exe.
 #
-# Each leg runs rustfmt or the tests, then builds limusic-native and limusic-login in release and
-# packs them the way a release ships (D87): an AppImage (plus a .deb and an .rpm, D129), a Windows
-# setup, a macOS .dmg (plus the .app.tar.gz the updater takes). So every push proves the packaging,
-# and testers on Windows and macOS (where nobody on the project can build) can try a push or a pull
-# request. README.md in
-# native/ tells them how to run each one. The scripts are in native/packaging/.
-#
-# Release, not dev: testers read memory and CPU off it. `cargo test --release` shares the compiled dependencies with the build after it, so the tests cost little extra.
-#
-# Every native step runs inside native/: cargo reads native/.cargo/config.toml (target-dir ../target)
-# only from there. From the repo root it builds into native/target/ instead, away from
-# limusic-login, which the app looks for beside itself.
-#
-# Separate jobs, not a matrix, so a Windows failure never cancels the Linux result.
-#
-# The actions are pinned by commit, here and in native-macos.yml: what they build is what
-# native-release.yml signs, and installed copies take it by themselves. A tag can be moved.
-
+# The root engine workspace and the native GPUI app are validated on the same Windows/MSVC runner.
+# Native cargo commands run inside native/: its .cargo/config.toml keeps the native app and
+# limusic-login in the same target directory. checks.yml remains the automatic PR-update check.
 on:
   push:
     branches: [dev]
   pull_request:
     branches: [dev]
   workflow_dispatch:
-  workflow_call:
 
-# The workflow's name in the group: called from native-release.yml it runs under that one's name,
-# so a push to dev during a release never cancels the release's builds, nor the reverse.
+# Keep this Windows Setup pipeline independent from non-product release automation.
 concurrency:
   group: native-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -44,105 +27,6 @@ permissions:
   contents: read
 
 jobs:
-  linux:
-    # 24.04 for libmpv 2 (22.04 ships libmpv 1, which the libmpv2 crate cannot use). Its glibc,
-    # 2.39, is the floor for the Linux test build.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          components: rustfmt
-
-      # native/ is its own workspace building into the repo's target/ (native/.cargo/config.toml).
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: |
-            . -> target
-            native -> ../target
-
-      # GPUI's half: xkbcommon, wayland, fontconfig, freetype. limusic-login's half: WebKitGTK and
-      # GTK. The engine's: libmpv, dbus, openssl. The packages': dpkg-dev and rpm. Retried like
-      # checks.yml: Ubuntu's mirrors answer 503 for minutes at a time.
-      - name: Build deps
-        run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends \
-              libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev libdbus-1-dev libmpv-dev \
-              libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev \
-              squashfs-tools dpkg-dev rpm \
-              && exit 0
-            [ "$attempt" = 3 ] && exit 1
-            echo "::warning::apt failed on attempt $attempt, retrying in 60 s"
-            sleep 60
-          done
-
-      # checks.yml's rustfmt job does not reach native/: it is a separate workspace.
-      - name: cargo fmt --check (native)
-        working-directory: native
-        run: cargo fmt --check
-
-      # Last.fm's keys, baked the way the release workflows bake them (crates/core/build.rs reads
-      # this file). Empty on a pull request from a fork: that build has no Last.fm, as a dev build.
-      - name: Last.fm keys
-        shell: bash
-        env:
-          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-        run: |
-          if [ -n "$LASTFM_API_KEY" ] && [ -n "$LASTFM_API_SECRET" ]; then
-            printf 'LIMUSIC_LASTFM_API_KEY=%s\nLIMUSIC_LASTFM_API_SECRET=%s\n' \
-              "$LASTFM_API_KEY" "$LASTFM_API_SECRET" > crates/core/lastfm.keys
-          fi
-
-      - name: Player-cipher registry
-        shell: bash
-        run: ./scripts/bake-cipher.sh
-
-      - name: cargo test (native)
-        working-directory: native
-        run: cargo test --release
-
-      - name: Build limusic-login
-        run: cargo build --release -p limusic-login
-
-      - name: Build limusic-native
-        working-directory: native
-        run: cargo build --release
-
-      # The artifact's zip drops the executable bit: testers chmod +x it, as with any AppImage.
-      - name: AppImage
-        run: native/packaging/linux/appimage.sh target/release limusic-native-x86_64.AppImage
-
-      # Through the image's AppRun, as the classic app tests a download (D119): it must print the
-      # version. Extracted, as runners have no FUSE.
-      - name: AppImage self-check
-        run: APPIMAGE_EXTRACT_AND_RUN=1 ./limusic-native-x86_64.AppImage --self-check
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: limusic-native-linux
-          path: limusic-native-x86_64.AppImage
-          retention-days: 14
-
-      # The same two binaries, installed by the system's package manager with what they load (D129).
-      - name: .deb and .rpm
-        run: native/packaging/linux/packages.sh target/release packages
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: limusic-native-linux-deb
-          path: packages/limusic-native-x86_64.deb
-          retention-days: 14
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: limusic-native-linux-rpm
-          path: packages/limusic-native-x86_64.rpm
-          retention-days: 14
-
   windows:
     runs-on: windows-latest
     timeout-minutes: 120
@@ -187,6 +71,54 @@ jobs:
         shell: bash
         run: ./scripts/bake-cipher.sh
 
+      # Keep a manual Windows dispatch useful on its own: validate the root engine workspace
+      # before compiling and packaging the native app. The separate Checks workflow still runs
+      # on pull-request updates, but its manual trigger is not present on the repository default
+      # branch, so this is the single supported manual validation entry point.
+      - name: cargo fmt --all --check (engine)
+        run: cargo fmt --all --check
+
+      - name: The bots' scripts
+        run: node --test .github/scripts/*.test.cjs
+
+      # The engine test binaries load libmpv-2.dll when they start.
+      - name: cargo test --all (engine)
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ github.workspace }}\.libmpv;$env:PATH"
+          cargo test --all
+
+      # Diagnostic only: public YouTube may rate-limit hosted runners; this never blocks Setup.
+      - name: Live YouTube WEB Best Part smoke (diagnostic)
+        shell: pwsh
+        run: cargo test -p innertube --features integration-tests live_public_web_heatmap_smoke -- --ignored --nocapture
+        continue-on-error: true
+
+      - name: cargo check -p player --examples
+        run: cargo check -p player --examples
+
+      # Package this diagnostic so V1 can be measured on physical Windows hardware.
+      - name: Build LoopPlayer diagnostic
+        run: cargo build --release -p player --example loop_video
+
+      # Exercise MPV FileLoaded/playlist identity and the software frame renderer on a real local
+      # (synthetic, tiny) MP4; compile-only example validation cannot catch those runtime failures.
+      - name: LoopPlayer local MP4 smoke (release diagnostic, software renderer)
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ github.workspace }}\.libmpv;$env:PATH"
+          & ".\target\release\examples\loop_video.exe" crates/player/tests/fixtures/loop-smoke.mp4 5 --renderer software --hwdec off --min-frames 12
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Reporting only until the existing warning backlog is cleared.
+      - name: cargo clippy --all-targets (engine)
+        run: cargo clippy --all-targets
+        continue-on-error: true
+
+      - name: cargo fmt --check (native)
+        working-directory: native
+        run: cargo fmt --check
+
       - name: cargo test (native)
         shell: pwsh
         working-directory: native
@@ -219,7 +151,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path limusic-native | Out-Null
-          Copy-Item target\release\limusic-native.exe, target\release\limusic-login.exe, .libmpv\libmpv-2.dll limusic-native\
+          Copy-Item target\release\limusic-native.exe, target\release\limusic-login.exe, target\release\examples\loop_video.exe, .libmpv\libmpv-2.dll limusic-native\
+          Rename-Item limusic-native\loop_video.exe limusic-loop-test.exe
+          Copy-Item native\packaging\windows\Test-LoopPlayer.ps1 limusic-native\
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
           if (-not $crt) { throw "no Visual C++ redistributable folder under $vs" }
@@ -238,10 +172,10 @@ jobs:
           path: limusic-native/
           retention-days: 14
 
-  # The setup, made on Linux from the Windows build with Ubuntu's NSIS (native/packaging/windows).
+  # Build the only distributable (NSIS Setup.exe) on a Windows runner; no other OS builds exist.
   windows-setup:
     needs: windows
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -251,22 +185,38 @@ jobs:
           name: limusic-native-windows
           path: build
 
-      - name: NSIS
+      - name: Install NSIS and build Setup.exe
+        shell: pwsh
         run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis && exit 0
-            [ "$attempt" = 3 ] && exit 1
-            echo "::warning::apt failed on attempt $attempt, retrying in 60 s"
-            sleep 60
-          done
+          $makensisCommand = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          $makensis = if ($makensisCommand) { $makensisCommand.Source } else { $null }
+          if (-not $makensis) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Chocolatey could not install NSIS" }
+            $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+            $candidates = @(
+              (Join-Path $env:ProgramFiles 'NSIS\makensis.exe'),
+              (Join-Path $programFilesX86 'NSIS\makensis.exe')
+            )
+            $makensis = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (-not $makensis -or -not (Test-Path -LiteralPath $makensis)) {
+            throw "makensis.exe was not found after NSIS setup"
+          }
 
-      - name: Setup
-        run: |
-          set -euo pipefail
-          VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' native/Cargo.toml | head -1)"
-          makensis -V2 -DVERSION="$VERSION" -DSRC="$PWD/build" -DICON="$PWD/assets/icons/icon.ico" \
-            -DOUT="$PWD/limusic-native-setup.exe" native/packaging/windows/installer.nsi
-          ls -l limusic-native-setup.exe
+          $cargo = Get-Content native/Cargo.toml -Raw
+          # Windows checkouts use CRLF; allow the carriage return before the line ending.
+          $versionMatch = [regex]::Match($cargo, '(?m)^version = "([^"]+)"')
+          if (-not $versionMatch.Success) { throw "Could not read native/Cargo.toml version" }
+          $version = $versionMatch.Groups[1].Value
+          $source = (Resolve-Path build).Path
+          $icon = (Resolve-Path assets/icons/icon.ico).Path
+          $output = Join-Path (Get-Location).Path "limusic-native-setup.exe"
+
+          & $makensis -V2 "-DVERSION=$version" "-DSRC=$source" "-DICON=$icon" "-DOUT=$output" "native/packaging/windows/installer.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "NSIS failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $output)) { throw "NSIS did not create limusic-native-setup.exe" }
+          Get-Item -LiteralPath $output | Format-List FullName,Length
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -274,12 +224,10 @@ jobs:
           path: limusic-native-setup.exe
           retention-days: 14
 
-  # The new app retires the classic one on Windows (native/src/takeover.rs), against the real 1.5.0
-  # setup. Goes with the classic app's last release workflows.
-  windows-takeover:
+  windows-installer-smoke:
     needs: windows-setup
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -288,6 +236,6 @@ jobs:
           name: limusic-native-windows-setup
           path: setup
 
-      - name: Take over from 1.5.0
+      - name: Install, self-check, uninstall and preserve upstream canaries
         shell: pwsh
-        run: ./native/packaging/windows/test-takeover.ps1 -Setup setup/limusic-native-setup.exe
+        run: ./.github/scripts/test-windows-setup.ps1 -SetupPath "setup/limusic-native-setup.exe"

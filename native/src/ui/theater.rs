@@ -416,8 +416,8 @@ impl Stage {
             let now = pb.read(cx).now.as_ref().map(|s| (s.video_id.clone(), s.thumbnail.clone()));
             if now != this.showing {
                 this.showing = now;
-                cx.notify();
             }
+            cx.notify();
         })
         .detach();
         cx.observe(&models.queue, |_, _, cx| cx.notify()).detach();
@@ -483,15 +483,24 @@ impl Stage {
 
 impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = self.playback.read(cx).now.clone();
+        let playback = self.playback.read(cx);
+        let now = playback.now.clone();
+        let best_part = playback.best_part.filter(|target| *target - playback.song_secs() > 3.0);
+        drop(playback);
         let video = self.videos.read(cx).on_stage(now.as_ref());
         if self.videos.read(cx).cinema && video {
             return self.cinema(cx).into_any_element();
         }
         let g = geo(window);
         let theme = cx.theme();
-        let (bg, fg, muted, dark) =
-            (theme.background, theme.foreground, theme.muted_foreground, theme.is_dark());
+        let (bg, fg, muted, dark, primary, primary_foreground) = (
+            theme.background,
+            theme.foreground,
+            theme.muted_foreground,
+            theme.is_dark(),
+            theme.primary,
+            theme.primary_foreground,
+        );
         let still = motion::still(cx);
         let enter = motion::enter(cx);
         let l = self.lyrics.read(cx);
@@ -626,7 +635,24 @@ impl Render for Stage {
                         .border_1()
                         .border_color(fg.opacity(0.1)),
                 )
-            });
+            })
+            .children(best_part.map(|target| {
+                div()
+                    .id("theater-best-part")
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(12.))
+                    .flex()
+                    .justify_center()
+                    .child(super::best_part::pill(
+                        self.state.clone(),
+                        target,
+                        primary,
+                        primary_foreground,
+                        true,
+                    ))
+            }));
 
         // What is playing, rising in with each new track (`in:fly y: 10`).
         let id = now.as_ref().map(|n| n.video_id.clone());
@@ -944,8 +970,13 @@ impl Render for Chrome {
         // 1 with the chrome on screen, 0 in calm.
         let shown = motion::follow("theater-calm", !calm, FADE, Easing::Linear, false, window, cx);
         let theme = cx.theme();
-        let (primary, bg, tfg, tmuted) =
-            (theme.primary, theme.background, theme.foreground, theme.muted_foreground);
+        let (primary, bg, tfg, tmuted, primary_foreground) = (
+            theme.primary,
+            theme.background,
+            theme.foreground,
+            theme.muted_foreground,
+            theme.primary_foreground,
+        );
         let pb = self.playback.read(cx);
         let q = self.queue.read(cx);
         let now = pb.now.clone();
@@ -992,6 +1023,7 @@ impl Render for Chrome {
         if up.is_some() {
             self.up_next = up.clone();
         }
+        // Snapshot Best Part before the rest of the Theater render borrows `cx` mutably.
         let up_t = motion::follow(
             "theater-up-next",
             up.is_some(),
@@ -1107,10 +1139,17 @@ impl Render for Chrome {
         // A broadcast has no length and no seek: the row is the LIVE pill, in the seek row's 16 px
         // so the dock keeps its size (`TheaterMode.svelte`).
         let seek_row = if live {
-            div().h(px(16.)).flex().items_center().justify_center().child(live_badge(cx, cinema))
+            div()
+                .h(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(live_badge(cx, cinema))
+                .into_any_element()
         } else {
             let held = self.bar.read(cx).seek_row.read(cx).seeking;
             div()
+                .id("theater-seek-row-hover")
                 .flex()
                 .items_center()
                 .gap_4()
@@ -1135,6 +1174,7 @@ impl Render for Chrome {
                     )
                 })
                 .child(div().w(px(44.)).flex_none().child(clock(duration)))
+                .into_any_element()
         };
 
         let st = self.state.clone();
@@ -1232,6 +1272,22 @@ impl Render for Chrome {
             window,
             cx,
         );
+        let play_box = if g.short { 48. } else { 64. };
+        let play_control = div().relative().flex_none().size(px(play_box)).mx_1().child(
+            round(
+                "theater-toggle",
+                if playing { "PauseIcon" } else { "PlayIcon" },
+                if g.short { 24. } else { 28. },
+                play_box,
+                t(if playing { "player.pause" } else { "player.play" }),
+                fg,
+                cx,
+                call(|st| Box::pin(async move { st.resume_or_toggle().await })),
+            )
+            .primary()
+            .squeeze(Some((px(motion::lerp(32., 18., m3_playing)), px(14.)))),
+        );
+
         let transport = div()
             .flex_none()
             .flex()
@@ -1249,21 +1305,7 @@ impl Render for Chrome {
                 call(|st| Box::pin(async move { st.prev_in_queue().await })),
             ))
             .children(back)
-            .child(
-                round(
-                    "theater-toggle",
-                    if playing { "PauseIcon" } else { "PlayIcon" },
-                    if g.short { 24. } else { 28. },
-                    if g.short { 48. } else { 64. },
-                    t(if playing { "player.pause" } else { "player.play" }),
-                    fg,
-                    cx,
-                    call(|st| Box::pin(async move { st.resume_or_toggle().await })),
-                )
-                .primary()
-                .squeeze(Some((px(motion::lerp(32., 18., m3_playing)), px(14.))))
-                .mx_1(),
-            )
+            .child(play_control)
             .children(forward)
             .child(round(
                 "theater-next",

@@ -20,8 +20,9 @@
 //! poll `auth.getSession` until they approve. Session keys never expire, so the key + username in
 //! settings (`lastfm_session_key` / `lastfm_username`) are the whole persistent state.
 //!
-//! The scrobble threshold runs off mpv's *position*, not accumulated play time — seeking forward
-//! can technically trigger it early, which is how most desktop scrobblers behave anyway.
+//! The scrobble threshold is estimated from successive mpv position updates. Positive deltas up
+//! to five seconds count toward heard time; rewinds and larger jumps are ignored. This is an
+//! approximation from position notifications, not a separate measurement of continuous audio output.
 //! ponytail: position-based threshold; track real played-time if cheating ever matters.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1607,5 +1608,144 @@ mod tests {
         assert!(s.outgoing().is_none(), "still the same song");
         s.apply(next()).await;
         assert!(s.outgoing().is_some());
+    }
+    struct TestFrontend;
+    impl crate::host::Frontend for TestFrontend {
+        fn emit_json(&self, _event: &str, _json: String) {}
+    }
+
+    fn test_scrobbler() -> Scrobbler {
+        Scrobbler::new(
+            App::new(TestFrontend),
+            None,
+            None,
+            ScrobbleConfig::default(),
+            Arc::default(),
+        )
+    }
+
+    fn identified_track(
+        video_id: &str,
+        title: &str,
+        is_video: bool,
+        counterpart: Option<&str>,
+    ) -> Track {
+        Track {
+            video_id: video_id.to_owned(),
+            title: title.to_owned(),
+            artists: "Someone".to_owned(),
+            album: None,
+            is_video,
+            artist_runs: Vec::new(),
+            counterpart: counterpart.map(|id| id.to_owned()),
+        }
+    }
+
+    async fn position_ticks(s: &mut Scrobbler, through: u32) {
+        for position in 0..=through {
+            s.apply(Msg::Position(position as f64)).await;
+        }
+    }
+
+    /// A different queue item starts a new listening interval, even after the previous item
+    /// already crossed its scrobble threshold.
+    #[tokio::test]
+    async fn a_new_track_resets_the_scrobble_sequence() {
+        let mut s = test_scrobbler();
+        s.apply(Msg::Track(Box::new(identified_track("first", "First", false, None)))).await;
+        s.apply(Msg::Duration(180.0)).await;
+        position_ticks(&mut s, 90).await;
+        assert_eq!(f64::from_bits(s.heard.load(Ordering::Relaxed)), 90.0);
+        assert!(s.scrobbled);
+
+        // Use an unmistakably old timestamp to prove that the new track gets its own start time.
+        s.started_at = 1;
+        s.apply(Msg::Track(Box::new(identified_track("second", "Second", false, None)))).await;
+
+        assert_eq!(s.track.as_ref().unwrap().video_id, "second");
+        assert!(s.started_at > 1);
+        assert_eq!(s.duration, 0.0);
+        assert_eq!(f64::from_bits(s.heard.load(Ordering::Relaxed)), 0.0);
+        assert_eq!(s.last_pos, None);
+        assert!(!s.scrobbled);
+    }
+
+    /// Repeat One calls set_track again with the same video ID. It is a new play, not the
+    /// Song/Video representation switch, and therefore gets a fresh scrobble clock.
+    #[tokio::test]
+    async fn repeat_one_restarts_the_same_tracks_scrobble_sequence() {
+        let mut s = test_scrobbler();
+        let item = || identified_track("repeat", "Repeat", false, None);
+        s.apply(Msg::Track(Box::new(item()))).await;
+        s.apply(Msg::Duration(180.0)).await;
+        position_ticks(&mut s, 90).await;
+        assert!(s.scrobbled);
+
+        s.started_at = 1;
+        s.apply(Msg::Track(Box::new(item()))).await;
+
+        assert_eq!(s.track.as_ref().unwrap().video_id, "repeat");
+        assert!(s.started_at > 1);
+        assert_eq!(s.duration, 0.0);
+        assert_eq!(f64::from_bits(s.heard.load(Ordering::Relaxed)), 0.0);
+        assert_eq!(s.last_pos, None);
+        assert!(!s.scrobbled);
+    }
+
+    /// An audio/video counterpart is still the same listen. Switching representation must keep
+    /// the timestamp, duration, heard time, last position and one-shot scrobble latch.
+    #[tokio::test]
+    async fn a_song_video_switch_preserves_the_scrobble_sequence() {
+        let mut s = test_scrobbler();
+        s.apply(Msg::Track(Box::new(identified_track("song", "Song", false, Some("video"))))).await;
+        s.apply(Msg::Duration(180.0)).await;
+        position_ticks(&mut s, 90).await;
+        assert!(s.scrobbled);
+        let started_at = s.started_at;
+
+        s.apply(Msg::Track(Box::new(identified_track(
+            "video",
+            "Official Video",
+            true,
+            Some("song"),
+        ))))
+        .await;
+
+        assert_eq!(s.track.as_ref().unwrap().video_id, "video");
+        assert!(s.track.as_ref().unwrap().is_video);
+        assert_eq!(s.started_at, started_at);
+        assert_eq!(s.duration, 180.0);
+        assert_eq!(f64::from_bits(s.heard.load(Ordering::Relaxed)), 90.0);
+        assert_eq!(s.last_pos, Some(90.0));
+        assert!(s.scrobbled, "switching representation must not create another scrobble");
+        s.apply(Msg::Position(91.0)).await;
+        assert!(s.scrobbled);
+    }
+
+    /// Album metadata may arrive after the first Now Playing. It must enrich only the matching
+    /// current track without restarting its clock; a late response from an older track is ignored.
+    #[tokio::test]
+    async fn album_backfill_keeps_the_current_scrobble_clock_and_drops_stale_results() {
+        let mut s = test_scrobbler();
+        s.apply(Msg::Track(Box::new(identified_track("current", "Current", false, None)))).await;
+        s.apply(Msg::Duration(240.0)).await;
+        s.apply(Msg::Position(0.0)).await;
+        s.apply(Msg::Position(1.0)).await;
+        s.apply(Msg::Position(2.0)).await;
+        let started_at = s.started_at;
+
+        s.apply(Msg::Album { video_id: "current".into(), album: "Current Album".into() }).await;
+
+        assert_eq!(s.track.as_ref().unwrap().album.as_deref(), Some("Current Album"));
+        assert_eq!(s.started_at, started_at);
+        assert_eq!(s.duration, 240.0);
+        assert_eq!(f64::from_bits(s.heard.load(Ordering::Relaxed)), 2.0);
+        assert_eq!(s.last_pos, Some(2.0));
+        assert!(!s.scrobbled);
+
+        s.apply(Msg::Album { video_id: "previous".into(), album: "Stale Album".into() }).await;
+        assert_eq!(s.track.as_ref().unwrap().album.as_deref(), Some("Current Album"));
+        assert_eq!(s.started_at, started_at);
+        assert_eq!(f64::from_bits(s.heard.load(Ordering::Relaxed)), 2.0);
     }
 }

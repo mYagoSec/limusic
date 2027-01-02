@@ -33,7 +33,7 @@ static SHOWN: Mutex<Shown> = Mutex::new(Shown {
 
 /// The AppUserModelID toasts are filed under, registered in the user's registry on first use.
 #[cfg(windows)]
-const APP_ID: &str = "com.limusic.native";
+const APP_ID: &str = crate::APP_IDENTIFIER;
 
 /// A song started. Only while no Limusic window has the keyboard, unless the song started on its
 /// own and the user asked for those too (`even_focused`).
@@ -64,7 +64,7 @@ pub fn track_changed(title: &str, artists: &str, even_focused: bool, cx: &App) {
             let bundled = std::env::current_exe()
                 .is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"));
             let _ = notify_rust::set_application(if bundled {
-                "com.limusic.native"
+                crate::APP_IDENTIFIER
             } else {
                 "com.apple.Terminal"
             });

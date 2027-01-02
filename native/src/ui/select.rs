@@ -3,6 +3,16 @@
 //! toggle, the rows' boxes, and the bar floating over the list of a page that is [`Picking`].
 
 use std::collections::{BTreeMap, BTreeSet};
+
+std::thread_local! {
+    static SELECTION_BAR_VISIBLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the floating multi-selection bar is visible on the UI thread.
+pub(super) fn selection_bar_visible() -> bool {
+    SELECTION_BAR_VISIBLE.with(|visible| visible.get())
+}
+
 use std::time::Instant;
 
 use gpui::{
@@ -559,7 +569,10 @@ impl<P: Picking> SelectBar<P> {
 
 impl<P: Picking> Render for SelectBar<P> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(page) = self.page.upgrade() else { return div() };
+        let Some(page) = self.page.upgrade() else {
+            SELECTION_BAR_VISIBLE.with(|visible| visible.set(false));
+            return div();
+        };
         let up = page.read(cx).bar_up();
         // One set per page: a page opened after one in select mode has no bar to fade out.
         let (me, dur, ease) = (cx.entity_id(), motion::normal(cx), motion::enter(cx));
@@ -567,8 +580,10 @@ impl<P: Picking> Render for SelectBar<P> {
         // Rising in or sinking away, the web's `fly` (220 ms).
         let shown = motion::follow(id("up"), up, dur, ease.clone(), true, window, cx);
         if shown <= 0. {
+            SELECTION_BAR_VISIBLE.with(|visible| visible.set(false));
             return div();
         }
+        SELECTION_BAR_VISIBLE.with(|visible| visible.set(true));
         if up || self.last.is_none() {
             self.last = Some(page.read(cx).bar_state(cx));
         }

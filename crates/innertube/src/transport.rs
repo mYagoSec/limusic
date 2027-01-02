@@ -17,6 +17,10 @@ use crate::models::context::Locale;
 pub const BASE_URL: &str = "https://music.youtube.com/youtubei/v1/";
 pub const ORIGIN: &str = "https://music.youtube.com";
 pub const REFERER: &str = "https://music.youtube.com/";
+const YOUTUBE_WEB_BASE_URL: &str = "https://www.youtube.com/youtubei/v1/";
+const YOUTUBE_WEB_ORIGIN: &str = "https://www.youtube.com";
+const YOUTUBE_WEB_REFERER: &str = "https://www.youtube.com/";
+
 pub const SW_JS_DATA_URL: &str = "https://music.youtube.com/sw.js_data";
 const FRONT_PAGE_URL: &str = "https://music.youtube.com/";
 
@@ -653,7 +657,79 @@ impl InnerTube {
         }
     }
 
-    /// POST raw bytes to a path on the same origin that is *not* under `/youtubei`, with this
+    /// Ask YouTube's public WEB client for the replay graph. This request is independent of
+    /// the signed-in session: it does not read cookies, visitor IDs, or account auth headers.
+    pub(crate) async fn post_youtube_web(
+        &self,
+        video_id: &str,
+        client: &YouTubeClient,
+    ) -> Result<serde_json::Value, Error> {
+        self.post_youtube_web_at(YOUTUBE_WEB_BASE_URL, video_id, client).await
+    }
+
+    async fn post_youtube_web_at(
+        &self,
+        base_url: &str,
+        video_id: &str,
+        client: &YouTubeClient,
+    ) -> Result<serde_json::Value, Error> {
+        let url = format!("{base_url}next?prettyPrint=false");
+        let body = serde_json::json!({
+            "context": {
+                "client": {
+                    "clientName": &client.client_name,
+                    "clientVersion": &client.client_version,
+                    "hl": "en",
+                    "gl": "US"
+                }
+            },
+            "videoId": video_id
+        });
+        let body = serde_json::to_vec(&body)?;
+
+        let mut headers = HeaderMap::new();
+        let mut set = |name: &'static str, value: &str| {
+            if let (Ok(name), Ok(value)) =
+                (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value))
+            {
+                headers.insert(name, value);
+            }
+        };
+        set("content-type", "application/json");
+        set("accept", "application/json");
+        set("x-youtube-client-name", &client.client_id);
+        set("x-youtube-client-version", &client.client_version);
+        set("origin", YOUTUBE_WEB_ORIGIN);
+        set("referer", YOUTUBE_WEB_REFERER);
+        set("user-agent", &client.user_agent);
+
+        let mut delay = Duration::from_millis(500);
+        for attempt in 1..=3 {
+            let response = self
+                .http
+                .post(&url)
+                .headers(headers.clone())
+                .body(body.clone())
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
+                .and_then(|response| response.error_for_status());
+            match response {
+                Ok(response) => return Ok(response.json().await?),
+                Err(error)
+                    if attempt < 3
+                        && (error.is_timeout() || error.is_connect() || error.is_request()) =>
+                {
+                    tracing::debug!(attempt, "retrying anonymous YouTube WEB heatmap request");
+                    tokio::time::sleep(delay).await;
+                    delay *= 2;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        unreachable!("the bounded retry loop always returns")
+    }
+
     /// client's headers plus `extra`, and hand back the response headers along with the body.
     ///
     /// Google's resumable uploader ("Scotty") lives on its own path and answers the first step in
@@ -1027,6 +1103,45 @@ mod tests {
     fn sha1_known_vector() {
         // SHA1("abc") = a9993e364706816aba3e25717850c26c9cd0d89d
         assert_eq!(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    }
+
+    #[tokio::test]
+    async fn public_heatmap_request_uses_anonymous_web_identity() {
+        let server =
+            crate::test_server::MockServer::start(|_| (200, r#"{"frameworkUpdates":{}}"#.into()));
+        let session = Session {
+            cookie: Some("SAPISID=must-not-leave".into()),
+            visitor_data: Some("visitor-must-not-leave".into()),
+            data_sync_id: Some("account-must-not-leave".into()),
+            ..Default::default()
+        };
+        let it = InnerTube::new(session, None).unwrap();
+        let client = crate::clients::Clients::bundled();
+        let web = client.get("WEB").expect("bundled public WEB client");
+
+        let value = it.post_youtube_web_at(&server.base_url, "fixture-video", web).await.unwrap();
+        assert_eq!(value["frameworkUpdates"].is_object(), true);
+
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(request.path, "/youtubei/v1/next?prettyPrint=false");
+        assert_eq!(request.header("x-youtube-client-name"), Some("1"));
+        assert_eq!(request.header("x-youtube-client-version"), Some(web.client_version.as_str()));
+        assert_eq!(request.header("user-agent"), Some(web.user_agent.as_str()));
+        assert!(web.user_agent.contains("Chrome/140.0.0.0"));
+        assert_eq!(request.header("origin"), Some(YOUTUBE_WEB_ORIGIN));
+        assert_eq!(request.header("referer"), Some(YOUTUBE_WEB_REFERER));
+        assert_eq!(request.header("cookie"), None);
+        assert_eq!(request.header("authorization"), None);
+        assert_eq!(request.header("x-goog-visitor-id"), None);
+
+        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+        assert_eq!(body["videoId"], "fixture-video");
+        assert_eq!(body["context"]["client"]["clientName"], "WEB");
+        assert_eq!(body["context"]["client"]["clientVersion"], web.client_version);
+        assert_eq!(body["context"]["client"]["hl"], "en");
+        assert_eq!(body["context"]["client"]["gl"], "US");
     }
 
     #[test]

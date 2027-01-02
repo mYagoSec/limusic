@@ -1,5 +1,7 @@
 # What the app does, and what it still lacks
 
+> **Fork platform scope:** Windows 10/11 x64 only. The upstream platform matrix below is historical context retained from the original LiMusic native app; it does not describe platforms built, tested or distributed by this fork. Current fork-specific requirements are in [Fork overlay](#fork-overlay-myagosec).
+
 The app (`native/`) next to the Tauri app it replaced in 2.0 (D139 in [DECISIONS.md](DECISIONS.md)).
 What is unchecked here is the work for 2.1 and later, keyboard focus first.
 
@@ -53,6 +55,36 @@ plays and stays stable (2026-12-22); reports from both are still the most useful
 - [ ] Tray, launch at login (and into the tray) and the system title bar on Windows and macOS:
       built (59e7e396), never run (D117, D118). Launch at login on Windows did not start in beta.2
       (a tester, 2026-12-22: the entry held a `\\?\` path); fixed, waiting on a tester
+
+## Fork overlay (mYagoSec)
+
+This fork's supported product target is **Windows 10/11 x64 only**. The sole distributable is the
+NSIS Setup executable. The upstream cross-platform parity list above is historical context, not a
+promise that this fork ships Linux or macOS builds.
+
+- [x] **Source isolation:** this fork uses a separate data/config identifier, single-instance
+  names, notification identity, autostart entry and `limusic-myagosec://` scheme. Automatic reads
+  of the upstream Tauri WebView profile require `LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1`.
+- [x] **No upstream takeover:** the Windows classic-app uninstall/shortcut takeover code and its CI
+  test were removed. The fork must never uninstall or rewrite an upstream installation.
+- [x] **Updater fail-closed:** no upstream manifest or public key is shipped; update checks and
+  controls stay disabled until this fork has its own signed release channel.
+- [x] **Windows install/runtime smoke:** the owner reports that side-by-side installation, first
+  start/profile, sign-in, audio/video playback, seek, tested Windows integration and uninstall
+  work correctly (2026-12-29). This is a user-reported manual pass, not a per-scenario test log.
+- [ ] **Windows in-place upgrade:** exercise NSIS `/UPDATE` against an existing fork installation;
+  this path is not covered by the CI smoke test or the reported manual check.
+- [ ] **Windows long-session soak:** record a prolonged session and resource behavior; no 8-hour
+  soak or CPU/RAM/GPU baseline has been measured.
+- [ ] **Windows baseline:** measure startup, CPU, RAM, GPU and frame time against the upstream
+  native app on the reference machine.
+- [x] **CI/build:** Windows formatting, workspace/app tests (including silent LoopPlayer MPV
+  initialization), example compilation, clippy, native compilation, import-table validation, NSIS
+  Setup and installer smoke passed on commit `24548aa7d5ceff74c6a923c279d6119ab9c062b6`: Checks
+  run `52632051065`; Native app run `52632051074` (jobs `windows`, `windows-setup`,
+  `windows-installer-smoke`). No macOS/Linux build.
+- [ ] **Listen Together:** invites still use the upstream `limusic.app` landing page; do not
+  distribute invites until a fork-owned HTTPS landing page is available.
 
 ## Foundation and shell
 

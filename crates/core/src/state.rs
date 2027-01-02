@@ -148,6 +148,9 @@ pub struct AppState {
     /// Bumped on every explicit `play`/jump so superseded async resolves discard their result
     /// (cancellation without JoinHandle bookkeeping). context/06 §6.
     generation: AtomicU64,
+    /// Last Best Part lookup started for this queue generation and video id. The lock is held only
+    /// while recording the pair, never over a network request.
+    best_part_request: std::sync::Mutex<Option<(u64, String)>>,
     /// Bumped by the `rate` command. [`Self::refresh_from_next`] samples it before its round trip
     /// and throws the answer away if it moved: a like landing in that ~400 ms window is newer
     /// than what YouTube was asked, and applying the stale reply would flip the heart back.
@@ -1068,6 +1071,7 @@ impl AppState {
             remote_sent: std::sync::Mutex::default(),
             remote_hold: std::sync::Mutex::default(),
             generation: AtomicU64::new(0),
+            best_part_request: std::sync::Mutex::new(None),
             rate_epoch: AtomicU64::new(0),
             comments: std::sync::Mutex::new(innertube::CommentsSession::default()),
             pending_seek: std::sync::Mutex::new(None),
@@ -2896,6 +2900,7 @@ impl AppState {
             self.emit_now_playing(&item, "gapless", false);
             // Same as `start_current`: an autoplay-appended track carries no rating of its own.
             self.refresh_from_next(&item.video_id, gen);
+            self.refresh_best_part(&item.video_id, gen, false);
         }
         self.emit_queue().await;
         self.persist_queue().await; // index advanced without an explicit load → persist it
@@ -3354,6 +3359,7 @@ impl AppState {
         // The rating just emitted is whatever the row was parsed with, which for a search result
         // or a radio track is nothing at all (issue #93). Ask.
         self.refresh_from_next(&item.video_id, gen);
+        self.refresh_best_part(&item.video_id, gen, data.live);
         // We just told mpv to play, but its `pause` flag was already `false`, so no property event
         // will announce it (see `Player::is_playing`). Say so ourselves — otherwise MPRIS and
         // Discord never learn the track started. After `emit_now_playing`, so the new track is the
@@ -4365,6 +4371,278 @@ impl AppState {
     /// started from a linked phone comes without ([`adopt_details`]). A queue played from a
     /// playlist also asks the playlist, which can pair the track differently
     /// ([`Self::refresh_playlist_twins`]).
+    /// Re-arm the current track's lookup when the user turns Best Part back on.
+    /// A disabled in-flight lookup exits at its next guard; clear its deduplication key so the
+    /// enabled setting can start a fresh attempt without requiring a track change.
+    pub fn refresh_best_part_for_current(self: &std::sync::Arc<Self>) {
+        let me = self.clone();
+        crate::rt::spawn(async move {
+            let gen = me.generation.load(Ordering::SeqCst);
+            let Some(item) = me.current_item().await else { return };
+            let live = me.queue.lock().await.live;
+            {
+                let mut requested = me.best_part_request.lock().unwrap();
+                if requested.as_ref().is_some_and(|(seen, id)| *seen == gen && id == &item.video_id)
+                {
+                    *requested = None;
+                }
+            }
+            me.refresh_best_part(&item.video_id, gen, live);
+        });
+    }
+
+    /// Fetch the most-replayed point once a track has actually been heard for five seconds.
+    /// This is detached from playback and guarded both before and after the network request: an
+    /// old song (or its Song/Video counterpart) can never publish a point for the current one.
+    fn refresh_best_part(self: &std::sync::Arc<Self>, video_id: &str, gen: u64, live: bool) {
+        if live
+            || self.db.get_setting("best_part").as_deref() == Some("false")
+            || self.db.private_session()
+            || crate::local::is_local_song(video_id)
+        {
+            tracing::debug!(
+                video_id,
+                live,
+                "Best Part lookup skipped by playback or setting guard"
+            );
+            return;
+        }
+        {
+            let mut requested = self.best_part_request.lock().unwrap();
+            let key = (gen, video_id.to_owned());
+            if requested.as_ref() == Some(&key) {
+                tracing::debug!(
+                    video_id,
+                    generation = gen,
+                    "Best Part lookup already scheduled for this track"
+                );
+                return;
+            }
+            *requested = Some(key);
+        }
+
+        let me = self.clone();
+        let video_id = video_id.to_owned();
+        crate::rt::spawn(async move {
+            // A guest has no independent seek control; remote-device playback is likewise left
+            // alone rather than showing a control for a queue this desktop does not own.
+            if me.showing_remote() || me.lt.is_guest().await {
+                tracing::debug!(
+                    video_id,
+                    "Best Part lookup skipped for remote playback or Listen Together guest"
+                );
+                return;
+            }
+
+            let poll = Duration::from_millis(250);
+            let deadline = std::time::Instant::now() + Duration::from_secs(300);
+            let mut heard = Duration::ZERO;
+            loop {
+                if me.generation.load(Ordering::SeqCst) != gen {
+                    tracing::debug!(
+                        video_id,
+                        "Best Part lookup cancelled because the queue changed"
+                    );
+                    return;
+                }
+                let Some(current) = me
+                    .current_item()
+                    .await
+                    .filter(|item| item.video_id == video_id && !item.is_episode)
+                else {
+                    tracing::debug!(video_id, "Best Part lookup cancelled because the current item changed or is an episode");
+                    return;
+                };
+                let _ = current;
+                if me.db.private_session()
+                    || me.db.get_setting("best_part").as_deref() == Some("false")
+                {
+                    tracing::debug!(video_id, "Best Part lookup cancelled because it was disabled or the session became private");
+                    return;
+                }
+                if me.is_playing.load(Ordering::SeqCst) {
+                    heard += poll;
+                }
+                if heard >= Duration::from_secs(5) {
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    tracing::warn!(
+                        video_id,
+                        "Best Part lookup timed out before five seconds of audible playback"
+                    );
+                    return;
+                }
+                tokio::time::sleep(poll).await;
+            }
+
+            if me.generation.load(Ordering::SeqCst) != gen || me.showing_remote() {
+                tracing::debug!(video_id, "Best Part lookup cancelled after playback wait");
+                return;
+            }
+            let Some(item) = me
+                .current_item()
+                .await
+                .filter(|item| item.video_id == video_id && !item.is_episode)
+            else {
+                tracing::debug!(
+                    video_id,
+                    "Best Part lookup lost its current track after playback wait"
+                );
+                return;
+            };
+            let duration = row_secs(&item);
+            if !duration.is_finite() || duration < 30.0 {
+                tracing::warn!(
+                    video_id,
+                    duration_secs = duration,
+                    "Best Part unavailable: track duration is missing or too short"
+                );
+                return;
+            }
+            let Some(client) = me.clients.get("WEB") else {
+                tracing::error!(
+                    video_id,
+                    "Best Part unavailable: public WEB client is missing from the client registry"
+                );
+                return;
+            };
+
+            // YouTube Music can play a Song ID whose paired music-video ID owns the public replay
+            // graph (or the reverse). Query the active ID first, then its known counterpart.
+            // The lookup validates the graph duration against the active cut, so a different edit
+            // can never supply a seek point for this playback.
+            let mut candidates = best_part_candidates(&item);
+            let logged_in = me.it.is_logged_in();
+            let mut attempted = std::collections::HashSet::new();
+            let mut target = None;
+            let mut last_error: Option<String> = None;
+            let mut counterpart_waited = 0;
+            tracing::info!(
+                video_id,
+                duration_secs = duration,
+                counterpart_available = item.counterpart.is_some(),
+                signed_in = logged_in,
+                "Best Part lookup starting after five seconds of heard playback"
+            );
+
+            loop {
+                if me.generation.load(Ordering::SeqCst) != gen || me.showing_remote() {
+                    tracing::debug!(
+                        video_id,
+                        "Best Part lookup cancelled while checking Song/Video counterparts"
+                    );
+                    return;
+                }
+
+                let candidate = candidates.iter().find(|id| !attempted.contains(*id)).cloned();
+                if let Some(candidate) = candidate {
+                    attempted.insert(candidate.clone());
+                    tracing::debug!(video_id, lookup_video_id = %candidate, "Best Part querying public replay graph");
+                    match crate::moments::best_part(&me.db, &me.it, client, &candidate, duration)
+                        .await
+                    {
+                        Ok(Some(found)) => {
+                            tracing::info!(
+                                video_id,
+                                lookup_video_id = %candidate,
+                                target_secs = found,
+                                "Best Part replay graph found"
+                            );
+                            target = Some(found);
+                            break;
+                        }
+                        Ok(None) => {
+                            tracing::debug!(
+                                video_id,
+                                lookup_video_id = %candidate,
+                                "Best Part candidate has no compatible replay peak"
+                            );
+                        }
+                        Err(error) => {
+                            tracing::debug!(
+                                video_id,
+                                lookup_video_id = %candidate,
+                                error = %error,
+                                "Best Part candidate lookup failed; trying another version if available"
+                            );
+                            last_error = Some(error.to_string());
+                        }
+                    }
+                    continue;
+                }
+
+                // The account's bare /next lookup runs alongside this one and may still be
+                // learning the paired Song/Video ID. Give it up to five seconds to publish the
+                // counterpart, but never wait on this path for the audio to keep playing.
+                if !logged_in || counterpart_waited >= 20 {
+                    break;
+                }
+                tokio::time::sleep(poll).await;
+                counterpart_waited += 1;
+                let Some(fresh) = me
+                    .current_item()
+                    .await
+                    .filter(|item| item.video_id == video_id && !item.is_episode)
+                else {
+                    tracing::debug!(
+                        video_id,
+                        "Best Part lookup cancelled while waiting for the counterpart"
+                    );
+                    return;
+                };
+                candidates = best_part_candidates(&fresh);
+            }
+
+            let Some(target) = target else {
+                tracing::debug!(
+                    video_id,
+                    attempted_ids = ?attempted,
+                    error = ?last_error,
+                    "Best Part unavailable: no compatible replay graph was found for the active track or its counterpart"
+                );
+                return;
+            };
+
+            // Re-check the queue identity as well as the generation. Song/Video can change the
+            // video id without representing a new user-selected queue generation.
+            if me.generation.load(Ordering::SeqCst) != gen
+                || me.showing_remote()
+                || me.db.get_setting("best_part").as_deref() == Some("false")
+                || me.db.private_session()
+            {
+                tracing::debug!(
+                    video_id,
+                    "Best Part result discarded because playback or settings changed"
+                );
+                return;
+            }
+            let Some(current) = me.current_item().await else { return };
+            if current.video_id != video_id || current.is_episode {
+                tracing::debug!(video_id, current_video_id = %current.video_id, "Best Part result discarded because another track is current");
+                return;
+            }
+            if me.current_position() >= target - 3.0 {
+                tracing::debug!(
+                    video_id,
+                    target_secs = target,
+                    position_secs = me.current_position(),
+                    "Best Part result arrived after its lead-in"
+                );
+                return;
+            }
+            tracing::info!(
+                video_id,
+                target_secs = target,
+                "Best Part publishing target to the native UI"
+            );
+            let _ = me.app.emit(
+                "best-part",
+                serde_json::json!({ "videoId": video_id, "targetSeconds": target }),
+            );
+        });
+    }
+
     fn refresh_from_next(self: &std::sync::Arc<Self>, video_id: &str, gen: u64) {
         // Signed out there is no rating to be wrong about and no twin to learn (signed-out `/next`
         // never wraps a row), and a local file is not a videoId YouTube has ever heard of.
@@ -8257,6 +8535,49 @@ pub(crate) fn parse_duration_ms(s: Option<&str>) -> i64 {
 /// A queue row's own length in seconds (0 when it states none).
 fn row_secs(item: &SongItem) -> f64 {
     parse_duration_ms(item.duration.as_deref()) as f64 / 1000.0
+}
+
+/// Candidate IDs for a replay-graph lookup: active Song/Video version first, then its paired cut.
+/// Duplicates are removed so malformed/self-referential metadata never causes a second request.
+fn best_part_candidates(item: &SongItem) -> Vec<String> {
+    let mut candidates = vec![item.video_id.clone()];
+    if let Some(counterpart) = item.counterpart.as_ref().filter(|id| !id.is_empty()) {
+        if counterpart != &item.video_id {
+            candidates.push(counterpart.clone());
+        }
+    }
+    candidates
+}
+
+#[cfg(test)]
+mod best_part_candidate_tests {
+    use super::*;
+
+    #[test]
+    fn tries_the_active_song_then_its_paired_video() {
+        let item = SongItem {
+            video_id: "song-id".into(),
+            counterpart: Some("video-id".into()),
+            ..Default::default()
+        };
+        assert_eq!(best_part_candidates(&item), vec!["song-id".to_owned(), "video-id".to_owned()]);
+    }
+
+    #[test]
+    fn does_not_request_an_empty_or_duplicate_counterpart() {
+        let empty = SongItem {
+            video_id: "song-id".into(),
+            counterpart: Some(String::new()),
+            ..Default::default()
+        };
+        let duplicate = SongItem {
+            video_id: "song-id".into(),
+            counterpart: Some("song-id".into()),
+            ..Default::default()
+        };
+        assert_eq!(best_part_candidates(&empty), vec!["song-id".to_owned()]);
+        assert_eq!(best_part_candidates(&duplicate), vec!["song-id".to_owned()]);
+    }
 }
 
 fn format_duration(ms: i64) -> String {

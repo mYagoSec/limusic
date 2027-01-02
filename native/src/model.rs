@@ -36,6 +36,9 @@ pub struct Playback {
     pub reverb: player::Reverb,
     /// The last `playback-error`, until the next track starts.
     pub error: Option<String>,
+    /// Most-replayed point for the current track, supplied only after a successful anonymous lookup.
+    pub best_part: Option<f64>,
+    pub best_part_at: Option<Instant>,
 }
 
 impl Default for Playback {
@@ -52,6 +55,8 @@ impl Default for Playback {
             semitones: 0,
             reverb: player::Reverb::default(),
             error: None,
+            best_part: None,
+            best_part_at: None,
         }
     }
 }
@@ -87,6 +92,12 @@ impl Playback {
             "position" => {
                 self.position = v["position"].as_f64().unwrap_or(0.);
                 self.position_at = Instant::now();
+                // Once playback reaches the three-second lead-in, the suggested point is stale.
+                // Do not use absolute distance: passing the point must never make the pill reappear.
+                if self.best_part.is_some_and(|target| self.position >= target - 3.0) {
+                    self.best_part = None;
+                    self.best_part_at = None;
+                }
             }
             "duration" => self.duration = v["duration"].as_f64().unwrap_or(0.),
             "playback-state" => {
@@ -105,6 +116,31 @@ impl Playback {
                 self.now = now_playing(v);
                 self.live = v["live"].as_bool() == Some(true);
                 self.error = None;
+                self.best_part = None;
+                self.best_part_at = None;
+            }
+            "best-part" => {
+                let Some(_) = self
+                    .now
+                    .as_ref()
+                    .filter(|now| v["videoId"].as_str() == Some(now.video_id.as_str()))
+                else {
+                    return false;
+                };
+                let Some(target) = v["targetSeconds"].as_f64().filter(|target| target.is_finite())
+                else {
+                    return false;
+                };
+                // A delayed async answer must not publish a target already reached or passed.
+                if self.position >= target - 3.0 {
+                    return false;
+                }
+                self.best_part = Some(target);
+                self.best_part_at = Some(Instant::now());
+            }
+            "best-part-used" | "best-part-clear" => {
+                self.best_part = None;
+                self.best_part_at = None;
             }
             "playback-error" => self.error = v["message"].as_str().map(str::to_owned),
             "rating" => {
@@ -1038,6 +1074,47 @@ mod tests {
         assert!(!p.playing);
         p.apply("now-playing", &Value::Null);
         assert!(p.now.is_none());
+    }
+
+    #[test]
+    fn best_part_is_scoped_to_the_current_track_and_dismissed_near_the_target() {
+        let mut playback = Playback::default();
+        playback.apply("now-playing", &json!({"videoId":"bright","title":"Mr. Brightside"}));
+        assert!(!playback.apply("best-part", &json!({"videoId":"wrong","targetSeconds":58.0})));
+        assert!(playback.best_part.is_none());
+        assert!(playback.apply("best-part", &json!({"videoId":"bright","targetSeconds":58.0})));
+        assert_eq!(playback.best_part, Some(58.0));
+        playback.apply("position", &json!({"position":55.5}));
+        assert_eq!(playback.best_part, None);
+        assert!(playback.best_part_at.is_none());
+    }
+
+    #[test]
+    fn a_delayed_best_part_event_is_ignored_after_the_target_has_been_passed() {
+        let mut playback = Playback::default();
+        playback.apply("now-playing", &json!({"videoId":"bright"}));
+        playback.apply("position", &json!({"position":62.0}));
+        assert!(!playback.apply("best-part", &json!({"videoId":"bright","targetSeconds":58.0})));
+        assert_eq!(playback.best_part, None);
+    }
+
+    #[test]
+    fn a_position_past_the_target_clears_the_best_part_instead_of_resurfacing_it() {
+        let mut playback = Playback::default();
+        playback.apply("now-playing", &json!({"videoId":"bright"}));
+        playback.apply("best-part", &json!({"videoId":"bright","targetSeconds":58.0}));
+        playback.apply("position", &json!({"position":62.0}));
+        assert_eq!(playback.best_part, None);
+    }
+
+    #[test]
+    fn changing_tracks_clears_the_previous_best_part() {
+        let mut playback = Playback::default();
+        playback.apply("now-playing", &json!({"videoId":"first"}));
+        playback.apply("best-part", &json!({"videoId":"first","targetSeconds":58.0}));
+        playback.apply("now-playing", &json!({"videoId":"second"}));
+        assert_eq!(playback.best_part, None);
+        assert!(playback.best_part_at.is_none());
     }
 
     fn card(id: &str) -> innertube::BrowseItem {

@@ -21,8 +21,6 @@ mod sources;
 pub(super) mod translate;
 mod vocals;
 
-pub(super) use about::DISCORD_URL;
-
 /// The karaoke section's first row: where karaoke's own "Karaoke settings" lands.
 pub(super) const KARAOKE: &str = "karaoke.settings.model";
 

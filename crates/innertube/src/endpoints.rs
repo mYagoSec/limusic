@@ -19,6 +19,7 @@ use crate::models::browse::{
 use crate::models::comment_write::WriteCommand;
 use crate::models::comments::{self, CommentReplies, CommentsPage};
 use crate::models::context::Context;
+use crate::models::heatmap::{self, Heatmap};
 use crate::models::lyrics::{self, PlainLyrics, TimedLyricLine};
 use crate::models::metadata::{
     self, AccountIdentity, AccountInfo, NextResult, Rating, SearchResult, SongItem,
@@ -343,6 +344,32 @@ impl InnerTube {
     /// What the uploader wrote under `video_id`. `client` is the WEB client: this is YouTube's own
     /// watch page, YouTube Music's `next` and `/player` carry none of it (live-checked 2026-12-27,
     /// 95 KB). Anonymous: nothing in it is the account's.
+    /// Anonymous youtube.com WEB `/next` metadata for the most-replayed heatmap.
+    /// No visitor data or account credentials are attached: the transport sends a minimal public
+    /// WEB context without cookies, Visitor ID, or account-authentication headers.
+    pub async fn heatmap(
+        &self,
+        client: &YouTubeClient,
+        video_id: &str,
+    ) -> Result<Option<Heatmap>, Error> {
+        // This is youtube.com's watch-page WEB request; YouTube Music's /next has no heatmap.
+        let value = self.post_youtube_web(video_id, client).await?;
+        let parsed = heatmap::parse(&value);
+        let mutation_count = value["frameworkUpdates"]["entityBatchUpdate"]["mutations"]
+            .as_array()
+            .map_or(0, Vec::len);
+        tracing::debug!(
+            video_id,
+            has_framework_updates = !value["frameworkUpdates"].is_null(),
+            mutation_count,
+            has_heatmap_entity = heatmap::has_heatmap_entity(&value),
+            graph_duration_secs = parsed.as_ref().map(|graph| graph.duration_secs),
+            best_part_secs = parsed.as_ref().and_then(|graph| graph.best_part_secs),
+            "YouTube WEB heatmap response inspected"
+        );
+        Ok(parsed)
+    }
+
     pub async fn description(
         &self,
         client: &YouTubeClient,
@@ -2165,6 +2192,51 @@ mod tests {
 
     fn web() -> YouTubeClient {
         Clients::bundled().get(METADATA_CLIENT).unwrap().clone()
+    }
+
+    #[cfg(feature = "integration-tests")]
+    #[tokio::test]
+    #[ignore = "requires outbound access to the public YouTube WEB endpoint"]
+    async fn live_public_web_heatmap_smoke() {
+        let it = InnerTube::new(Session::default(), None).expect("anonymous InnerTube client");
+        let client = Clients::bundled().get("WEB").expect("public WEB client").clone();
+        let samples = [
+            ("Mr. Brightside", "m2zUrruKjDQ", 223.0, 55.0..62.0),
+            ("Strobe", "9P5gQXslrR0", 635.0, 390.0..415.0),
+        ];
+
+        for (title, video_id, expected_duration, expected_target) in samples {
+            let response = it.post_youtube_web(video_id, &client).await.unwrap_or_else(|error| {
+                panic!("{title}: public WEB /next request failed: {error}")
+            });
+            let mutation_count = response["frameworkUpdates"]["entityBatchUpdate"]["mutations"]
+                .as_array()
+                .map_or(0, Vec::len);
+            assert!(
+                heatmap::has_heatmap_entity(&response),
+                "{title}: /next answered without a usable HEATMAP entity (frameworkUpdates={}, mutations={mutation_count})",
+                !response["frameworkUpdates"].is_null()
+            );
+            let graph = heatmap::parse(&response).unwrap_or_else(|| {
+                panic!("{title}: HEATMAP entity was present but could not be parsed")
+            });
+            assert!(
+                graph.fits(expected_duration),
+                "{title}: graph cut {}s does not match expected {expected_duration}s",
+                graph.duration_secs
+            );
+            let target = graph
+                .best_part_secs
+                .unwrap_or_else(|| panic!("{title}: real replay graph contained no valid peak"));
+            assert!(
+                expected_target.contains(&target),
+                "{title}: replay target {target:.2}s outside expected window {expected_target:?}"
+            );
+            println!(
+                "Best Part live smoke: {title} video_id={video_id} graph={:.2}s target={target:.2}s",
+                graph.duration_secs
+            );
+        }
     }
 
     fn as_account(req: &Seen) -> bool {

@@ -1,13 +1,14 @@
-# Limusic, the app
+# LiMusic fork, native app
 
-The window of Limusic, drawn with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (the UI
-framework Zed is built on) over the engine in `crates/core`: playback, accounts, library, settings.
+This fork keeps the native LiMusic application and its Rust/GPUI engine. It is maintained in
+[mYagoSec/limusic](https://github.com/mYagoSec/limusic), separately from the upstream repository.
+The visible product name is still provisionally “Limusic”; its profile, configuration, install
+identity and URL scheme are being separated so it can run beside the upstream app.
 
 It replaced the Tauri app in 2.0. That one's code is in the history, up to the last `v1.6.0` tag,
 and the documents here still say where a screen came from ("the Tauri app", "the web UI").
 
-[PARITY.md](PARITY.md) lists everything that is built and what is still missing. Reports from
-Windows and macOS help most: nobody on the project develops there.
+Windows 10/11 x64 is the only supported target for this fork.
 
 - [Try it](#try-it)
 - [What to test](#what-to-test)
@@ -19,46 +20,35 @@ Windows and macOS help most: nobody on the project develops there.
 
 ### Releases
 
-Every version is on the [releases page](https://github.com/SimoHypers/limusic/releases): the ones
-for everyone (`v2.0.0`), and betas, tagged `native-v…` and marked Pre-release. Download your
-system's file and install it as the table below says. When a newer version comes out, the app offers
-it in a banner and in Settings, About, then downloads it, checks its signature, installs it the same
-way and restarts. A copy that cannot replace itself (a .deb or .rpm install, macOS in a folder you
-cannot write to, a test build's loose folder) links to the download instead.
+The fork targets **Windows 10/11 x64 only**. Its only distributable is the NSIS installer
+`limusic-native-setup.exe`. No macOS/Linux installers or portable ZIP packages are part of this
+project's release scope. Automatic updates stay disabled until the fork has its own signed
+manifest, public key and release channel.
 
-| System | What to do |
-|---|---|
-| Windows 10 or 11 (x64) | Run `limusic_…_x64-setup.exe`. SmartScreen will warn about an unknown app: More info, Run anyway. It installs for your user only, without an admin prompt, and adds Limusic to the Start menu. The sign-in window needs WebView2, which Windows 10 and 11 already have. |
-| macOS 15 or later (Apple Silicon) | Open `limusic_…_aarch64.dmg` and drag Limusic to Applications. It is not signed with an Apple certificate, so run `xattr -dr com.apple.quarantine "/Applications/Limusic.app"` once before the first start. |
-| Linux (x86_64, glibc 2.39 or newer) | The AppImage updates itself: `chmod +x limusic_…_amd64.AppImage` and run it, from a folder you can write to such as `~/Applications`. It needs libmpv 2 and WebKitGTK 4.1 (for the sign-in window); started without libmpv, it says which package to install. Or install `limusic_…_amd64.deb` (Ubuntu 24.04, Debian 13 or newer: `sudo apt install ./limusic_…_amd64.deb`) or `.rpm` (Fedora 40 or newer: `sudo dnf install ./limusic-….rpm`), which bring those libraries with them. A package does not update itself: the app tells you when a new one is out, and you install it the same way. |
+No validated Windows Setup release has been published yet.
 
 ### Test builds
 
-Every push to `dev` builds the same installers for Linux, Windows and macOS. Open
-[Actions, "Native app"](https://github.com/SimoHypers/limusic/actions/workflows/native.yml), or
-["Native app (macOS)"](https://github.com/SimoHypers/limusic/actions/workflows/native-macos.yml) for
-a Mac, pick the newest green run, and download your system's file under Artifacts (you need to be
-signed in to GitHub): `limusic-native-windows-setup`, `limusic-native-macos` (the .dmg),
-`limusic-native-linux` (the AppImage), `limusic-native-linux-deb` or `limusic-native-linux-rpm`. Pull
-requests get their own builds the same way.
-
-These are test builds of every change, before it reaches a release. An Actions artifact comes as
-a zip around the file: unzip it first, then install it as above (the AppImage needs its
-`chmod +x` again: the zip drops it). Once a newer version is out, a test build offers it like
-any other copy does.
+Every update to this pull request builds and tests the Windows x64 native application, then
+creates the NSIS Setup executable. The workflow is
+[Windows app (Setup)](https://github.com/mYagoSec/limusic/actions/workflows/native.yml). Treat the
+Setup as a test build until the Windows install, startup, playback and uninstall checks have passed.
+The GitHub Actions artifact is only transport; the installer itself is the standalone
+`limusic-native-setup.exe`.
 
 ### Before you run it
 
-- **It uses your real Limusic profile:** library, accounts, history, settings.
-- **Quit Limusic first.** Two copies never run at the same time: start one while another is open and
-  the open one comes to the front instead.
-- **To keep your profile out of it** on Linux, give it a separate folder:
-  `XDG_DATA_HOME=$HOME/limusic-native-test LIMUSIC_MULTI=1 ./limusic-native`. You start signed
-  out with an empty library.
+- **The fork has its own profile and configuration.** The upstream LiMusic app can remain installed
+  and open; the two applications do not share accounts, library, history or settings.
+- **The upstream profile is never imported automatically.** The inherited Windows build does not
+  support reading the old Tauri WebView2 profile, so the fork starts with its own clean profile.
+  No upstream accounts, credentials or SQLite database are copied.
+- Only one instance of this fork is intended to run at a time. A separate upstream LiMusic process
+  uses a different single-instance identity.
 
 ## What to test
 
-The most useful reports right now are from Windows and macOS. Even "it doesn't open" helps.
+Reports from Windows 10/11 x64 are the only platform reports needed for this fork. Even "it doesn't open" helps.
 
 1. Does it start? How long until the window shows?
 2. Sign in with Google from the account menu at the top right. Does the window open, and do you
@@ -70,113 +60,77 @@ The most useful reports right now are from Windows and macOS. Even "it doesn't o
 7. Anything that looks broken. [PARITY.md](PARITY.md) says what is
    not built yet, so check there before reporting something as missing.
 
-**Where to report:** the bug form, or Discord. Say your system, the
+**Where to report:** [the fork's GitHub Issues](https://github.com/mYagoSec/limusic/issues). Say your system, the
 version from Settings, About (a test build ends in its commit, such as `+22c54427`), your graphics
 card, what you did and what happened. Attach the log if something failed:
 `limusic-native.log` in
 
-- Windows: `%APPDATA%\com.limusic.desktop\`
-- macOS: `~/Library/Application Support/com.limusic.desktop/`
-- Linux: `~/.local/share/com.limusic.desktop/`
+- Windows: `%APPDATA%\com.myagosec.limusic\`
 
 The log can contain your account name and what you played, so read it before posting it.
 
+
+### Test the new LoopPlayer (hardware validation)
+
+The Windows Setup also installs an internal diagnostic pair: limusic-loop-test.exe and
+Test-LoopPlayer.ps1. These are test tools, not another playback screen or a product feature.
+They exercise the new silent MPV instance and shared frame renderer with a local video, entirely
+off-screen.
+
+After installing the Setup, run this in PowerShell:
+
+    Set-ExecutionPolicy -Scope Process Bypass -Force
+    & "$env:LOCALAPPDATA\Programs\Limusic mYagoSec\Test-LoopPlayer.ps1"
+
+Choose a local MP4/MKV/MOV/WEBM file in the picker. The script runs the four combinations of
+OpenGL/software rendering and automatic/software decoding for 60 seconds each. It reports
+delivered FPS, the largest interval between frames, CPU and RAM, and saves a report on the Desktop.
+It does not open a video window and does not change the app's library, settings or music playback.
+For GPU utilization and dedicated GPU memory, open Task Manager > Performance > GPU while the
+tests run. The regular Limusic app can remain open; playing music there lets you observe total
+system smoothness, although the diagnostic itself runs in a separate process.
+
+If OpenGL is unsupported or one mode fails, the other modes still run; the report records each
+result separately. Send the resulting Limusic-LoopPlayer-*.txt file back for analysis. Do not
+run the one-hour mode yet: the first gate is the four 60-second comparisons.
+
 ## Build it yourself
 
-You need Rust (stable, through [rustup](https://rustup.rs)) and git. The first build takes a while
-(about 30 minutes and 7 GB): V8 and GPUI are big.
+The supported target is Windows 10/11 x64. You need Rust (stable, MSVC) and Visual Studio Build
+Tools with **Desktop development with C++**.
 
-```bash
-git clone https://github.com/SimoHypers/limusic.git
-cd limusic
-git switch dev
+From the repository root in PowerShell, fetch libmpv and set its import-library path:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\libmpv-windows.ps1
+$env:RUSTFLAGS = "-L native=$PWD\.libmpv"
 ```
 
-Build the sign-in helper from the repo root, then run the app from `native/`. Both land in the same
-`target/` folder, which is where the app looks for the helper:
+Build and run:
 
-```bash
+```powershell
 cargo build -p limusic-login
-cd native && cargo run
+Copy-Item .libmpv\libmpv-2.dll target\debug\
+cd native
+cargo run
 ```
-
-`cargo run` builds the app's own code with light optimisation and every dependency fully optimised
-(GPUI unoptimised is too slow to judge). For timings and resource numbers, use
-`cargo build --release -p limusic-login` and `cargo run --release` instead.
-
-### Linux
-
-Arch and derivatives:
-
-```bash
-sudo pacman -S --needed rustup base-devel mpv webkit2gtk-4.1 libxkbcommon wayland fontconfig freetype2 openssl
-```
-
-Ubuntu 24.04, Debian 13 and derivatives:
-
-```bash
-sudo apt install build-essential libmpv-dev libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-dev \
-  libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libdbus-1-dev
-```
-
-Fedora (`mpv-devel` comes from RPM Fusion):
-
-```bash
-sudo dnf install gcc mpv-devel webkit2gtk4.1-devel libxkbcommon-devel libxkbcommon-x11-devel \
-  wayland-devel fontconfig-devel freetype-devel openssl-devel dbus-devel
-```
-
-The Vulkan driver for your GPU must be installed (Mesa's on Intel and AMD).
-
-### Windows
-
-1. Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
-   with "Desktop development with C++", and Rust with the MSVC toolchain (rustup's default there).
-2. From the repo root in PowerShell, fetch libmpv and make its import library (it downloads the
-   pinned build the releases use and checks its hash):
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File native\libmpv-windows.ps1
-   $env:RUSTFLAGS = "-L native=$PWD\.libmpv"
-   ```
-
-3. Build, put `libmpv-2.dll` next to the app, run:
-
-   ```powershell
-   cargo build -p limusic-login
-   Copy-Item .libmpv\libmpv-2.dll target\debug\
-   cd native
-   cargo run
-   ```
 
 Set `RUSTFLAGS` again in every new terminal: without it the link fails, and a different value
 rebuilds everything.
-
-### macOS (Apple Silicon)
-
-1. Install Xcode (the full app, for the Metal shader compiler) and [Homebrew](https://brew.sh).
-2. `brew install mpv`
-3. Build and run:
-
-   ```bash
-   export LIBRARY_PATH="$(brew --prefix)/lib"
-   cargo build -p limusic-login
-   cd native && cargo run
-   ```
 
 ### Useful switches
 
 | Variable | What it does |
 |---|---|
-| `LIMUSIC_MULTI=1` | Lets it start while another Limusic is running (pair it with its own `XDG_DATA_HOME` on Linux) |
+| `LIMUSIC_MULTI=1` | Lets it start while another Limusic is running; the fork still uses its own profile |
 | `LIMUSIC_FRAME_PROBE=1` | Logs what each frame costs to build, lay out and paint (D6) |
 | `LIMUSIC_PROXY=socks5://host:port` | Sends every request through a proxy for one run |
 | `RUST_LOG=...` | The log filter (the default is `info,limusic_native=debug,limusic_core=debug`) |
 
 ## Contributing
 
-1. **Pick one unchecked item** in [PARITY.md](PARITY.md) and say on Discord or in a draft pull
-   request that you're taking it, so two people don't build the same screen. A bug needs its issue
+1. **Pick one unchecked item** in [PARITY.md](PARITY.md) and open an issue or draft pull request
+   in this fork before taking it, so work is coordinated. A bug needs its issue
    first (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 2. **Branch from `dev`** and open your pull request against it, not `master`. One item per pull
    request. If yours builds on another open pull request, say "depends on #N" in the description.
@@ -198,11 +152,11 @@ Rules that hold for every change:
 - Go easy on YouTube while testing: a handful of plays, no scripts looping over many videos. If
   YouTube answers "Sign in to confirm you're not a bot", stop; that flag sits on your IP.
 - `cargo fmt` and `cargo test`, run inside `native/`, pass before you push. CI runs both, plus
-  the three builds.
+  the Windows x64 Setup build.
 - Pull requests that bundle several unrelated changes, or that were generated and never run, are
   closed. Using an AI tool is fine; [AGENTS.md](AGENTS.md) is written for it.
 
-New feature ideas go to [Ideas](https://github.com/SimoHypers/limusic/discussions/categories/ideas).
+New feature ideas go to [this fork's Discussions](https://github.com/mYagoSec/limusic/discussions).
 
 ## Files in this folder
 
@@ -215,9 +169,8 @@ New feature ideas go to [Ideas](https://github.com/SimoHypers/limusic/discussion
 | `src/` | The app. `ui/` holds the screens, `theme.rs` reads the themes from `theme.css` |
 | `vendor/gpui-component` | GPUI Kit 0.9.1 with the tab patches (D37) |
 | `vendor/gpui-fast` | GPUI 0.1.15 with the zoom (D103) and glyphs the GPU moves (D151) |
-| `vendor/cosmic-text` | GPUI's text library on Linux with the font list kept on disk (D149) |
 | `assets/` | Fonts (OFL, licences beside them), HugeIcons exported to SVG (MIT, `LICENSE-HugeIcons.md`), and the translation services' logos (`logos/` and `icons/*Logo.svg`, from Simple Icons, CC0, and Wikimedia Commons, public domain; the marks belong to their makers) |
 | `fonts.py`, `icons.mjs` | Regenerate the fonts and icons from their npm packages (`package.json`, needs Node and pnpm) |
 | `libmpv-windows.ps1` | Fetches libmpv for a Windows build |
-| `packaging/` | The installers (D87): the AppImage and .deb/.rpm scripts (D129), the Windows setup (NSIS) and the macOS bundle scripts, run by `native.yml` and `native-macos.yml` |
+| `packaging/` | The installers (D87): the Windows NSIS Setup installer, built by `native.yml` |
 | `build.rs` | Puts the icon into the Windows exe |

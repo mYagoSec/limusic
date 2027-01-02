@@ -48,7 +48,7 @@ fn root_or_default(root: &str) -> String {
 }
 
 const USER_AGENT: &str =
-    concat!("Limusic/", env!("CARGO_PKG_VERSION"), " (https://github.com/SimoHypers/limusic)");
+    concat!("Limusic/", env!("CARGO_PKG_VERSION"), " (https://github.com/mYagoSec/limusic)");
 
 /// The `track_metadata` object for one listen. `video_id` feeds `origin_url` for YouTube tracks
 /// (and picks the music service); local files carry no URL.

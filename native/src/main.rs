@@ -1,6 +1,5 @@
-//! Limusic on GPUI: the same engine as the Tauri app (`crates/core`), drawn natively instead of in
-//! a webview. It shares the Tauri app's profile (data dir, SQLite, accounts), so the two never run
-//! at once: each claims the same single-instance name and hands a second launch to the one running.
+//! Limusic fork on GPUI: the same engine in `crates/core`, drawn natively instead of in a webview.
+//! Its profile and single-instance identity are deliberately separate from the upstream app.
 
 // No console window behind the app in a Windows release build, as the Tauri app and limusic-login.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -17,8 +16,6 @@ mod notify;
 mod pointer;
 mod probe;
 mod signin;
-#[cfg(windows)]
-mod takeover;
 #[cfg(windows)]
 mod taskbar;
 mod theme;
@@ -50,18 +47,28 @@ pub fn uptime() -> Option<std::time::Duration> {
     STARTED.get().map(|t| t.elapsed())
 }
 
-/// What users read as this app's name: window title, About, tray, notifications (D121). The ids
-/// stay `limusic-native` (binary, install folder, bundle id, app id), so an installed alpha updates
-/// in place.
+/// Visible product label. Keep it until the project owner chooses a new brand.
 pub const APP_NAME: &str = "Limusic";
 
-/// The windows' app id, and the name of the package's `.desktop` file and icon, which is how a Linux
-/// desktop finds both from a window.
-pub const APP_ID: &str = "limusic-native";
+/// Private reverse-DNS namespace for this fork's profiles, configuration and OS identity.
+/// This is a technical identifier, not a final product-name decision.
+pub const APP_IDENTIFIER: &str = "com.myagosec.limusic";
 
-/// The Tauri app's `app_data_dir()`: `<data dir>/<identifier>` on every platform.
+/// Linux desktop/icon and window-class name. Keep separate from the on-disk identifier.
+pub const APP_ID: &str = "limusic-myagosec";
+
+fn scoped_dir(base: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    base.unwrap_or_else(std::env::temp_dir).join(APP_IDENTIFIER)
+}
+
+/// Profile directory: SQLite, cache, logs and player state never share the upstream profile.
 pub fn data_dir() -> std::path::PathBuf {
-    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("com.limusic.desktop")
+    scoped_dir(dirs::data_dir())
+}
+
+/// Config directory: credentials and settings files are scoped to the fork too.
+pub fn config_dir() -> std::path::PathBuf {
+    scoped_dir(dirs::config_dir().or_else(dirs::data_dir))
 }
 
 // The app menu's only item: quit. macOS-only, like the windowless state it covers (below).
@@ -94,31 +101,24 @@ fn main() {
         update::start_after(std::env::args_os().skip(2));
         return;
     }
-    // The classic app's removal by itself, for native.yml's test of it: no window, no profile.
-    #[cfg(windows)]
-    if first.as_deref() == Some(std::ffi::OsStr::new("--take-over")) {
-        if let Err(e) = takeover::run() {
-            eprintln!("{e}");
-            std::process::exit(1);
-        }
-        return;
-    }
     let data_dir = data_dir();
+    let config_dir = config_dir();
     std::fs::create_dir_all(&data_dir).ok();
+    std::fs::create_dir_all(&config_dir).ok();
+    // The profile and credentials are private to their owner.
     // The profile is its owner's: other users of the computer have no business in it.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700)).ok();
+        std::fs::set_permissions(&config_dir, std::fs::Permissions::from_mode(0o700)).ok();
     }
 
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     // Started by an update: the copy it replaces still holds the profile until it exits.
     update::wait_for_parent();
-    // Started by the classic app's Try the new Limusic, which may not have exited yet.
-    update::wait_for_switch();
-    // First: a running copy of either app owns the profile, and gets this launch instead.
-    // `LIMUSIC_MULTI=1` lifts the guard, as in the Tauri app (pair it with another XDG_DATA_HOME).
+    // First: another running copy of this fork owns its isolated profile and receives this launch.
+    // `LIMUSIC_MULTI=1` lifts the guard for tests; the profile path remains independently scoped.
     let _instance = match std::env::var_os("LIMUSIC_MULTI") {
         Some(_) => None,
         None => match single_instance::claim(tx.clone()) {
@@ -134,7 +134,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     cosmic_text::FontSystem::preload(data_dir.join("system-fonts.list"));
     // `limusic-native <link>` opens it once the window is up (#348), through the same channel a
-    // second launch and a `limusic://` open use. Skipped in the copy an update starts: that one
+    // second launch and a `limusic-myagosec://` open use. Skipped in the copy an update starts: that one
     // replays the old argv, and the link it was opened with has already played.
     let mut args: Vec<String> =
         std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
@@ -150,11 +150,9 @@ fn main() {
     hotkeys::init(tx.clone());
     // Before anything can start an update, so it never deletes what a running swap would restore.
     update::clean();
-    // Last.fm's keys, read once: the environment, the Tauri app's `<config dir>/lastfm.keys`, then
-    // what the build baked in. Unread, Last.fm says it isn't set up, whatever the build carries.
-    limusic_core::lastfm::init_keys(
-        &dirs::config_dir().map_or_else(|| data_dir.clone(), |d| d.join("com.limusic.desktop")),
-    );
+    // Last.fm keys: fork-specific config file, environment, then this build's own credentials.
+    // Never read the upstream app's lastfm.keys.
+    limusic_core::lastfm::init_keys(&config_dir);
     let db = boot::open_db(&data_dir).unwrap_or_else(|f| fatal(f));
     // The Tauri app's look, once, before anything reads a setting or a font.
     ui::carry::run(&db, &data_dir, &theme::fonts_dir());
@@ -195,7 +193,7 @@ fn main() {
     // the window (`applicationShouldHandleReopen`, `ui::close_main`).
     #[cfg(target_os = "macos")]
     app.on_reopen(|cx| ui::show_main(cx));
-    // macOS: a `limusic://` open arrives as an Apple Event rather than in argv (the Tauri app's
+    // macOS: a `limusic-myagosec://` open arrives as an Apple Event rather than in argv (the Tauri app's
     // `RunEvent::Opened`), and can be there before the window is: the channel holds it, as it
     // holds a link at launch.
     #[cfg(target_os = "macos")]
@@ -221,15 +219,11 @@ fn main() {
         // Inside the running app: Windows and macOS make the icon on the main thread, whose event
         // loop must already be turning.
         tray::init(state.clone(), tx.clone());
-        #[cfg(windows)]
-        let st = state.clone();
         let shown = ui::open(state, rx, cx);
         // The window is up, or the app is in the tray: a restored queue may start now (Settings ▸
         // Resume playback on open), as the Tauri app does when it starts hidden.
         limusic_core::state::UI_MOUNTED.notify_one();
         if shown {
-            #[cfg(windows)]
-            takeover::after_start(st);
             cx.activate(true);
         }
     });
@@ -284,8 +278,8 @@ mod single_instance {
 
     use crate::front::Msg;
 
-    const NAME: &str = "com.limusic.desktop.SingleInstance";
-    const PATH: &str = "/com/limusic/desktop/SingleInstance";
+    const NAME: &str = "com.myagosec.limusic.SingleInstance";
+    const PATH: &str = "/com/myagosec/limusic/SingleInstance";
 
     struct Handoff(UnboundedSender<Msg>);
 
@@ -358,7 +352,7 @@ mod single_instance {
     use crate::front::Msg;
     use crate::handoff_args;
 
-    const ID: &str = "com.limusic.desktop";
+    const ID: &str = crate::APP_IDENTIFIER;
     /// The plugin's tag on its `WM_COPYDATA`.
     const TAG: usize = 1542;
 
@@ -485,7 +479,7 @@ mod single_instance {
     use crate::front::Msg;
     use crate::handoff_args;
 
-    const SOCKET: &str = "/tmp/com_limusic_desktop_si.sock";
+    const SOCKET: &str = "/tmp/com_myagosec_limusic_si.sock";
 
     /// Another copy listens on the socket: it was told to show itself, and this one should exit.
     pub struct Taken;
@@ -542,6 +536,13 @@ mod single_instance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_and_config_directories_are_namespaced_to_this_fork() {
+        let base = std::path::PathBuf::from("/tmp/limusic-profile-test");
+        assert_eq!(scoped_dir(Some(base.clone())), base.join(APP_IDENTIFIER));
+        assert_eq!(APP_IDENTIFIER, "com.myagosec.limusic");
+    }
 
     #[test]
     fn a_hand_off_carries_the_arguments_its_launch_was_given() {

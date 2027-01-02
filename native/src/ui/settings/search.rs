@@ -296,6 +296,7 @@ const TABLE: &[(Tab, Option<&str>, &[R])] = &[
             ),
             ("settings.playback.autoplay", Some("settings.playback.autoplay_hint"), None),
             ("settings.playback.crossfade", Some("settings.playback.crossfade_hint"), None),
+            ("settings.playback.best_part", Some("settings.playback.best_part_hint"), None),
             (
                 "settings.playback.crossfade_duration",
                 Some("settings.playback.crossfade_duration_hint"),

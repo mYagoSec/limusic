@@ -4,27 +4,29 @@
 
 # Limusic
 
-**A native desktop YouTube Music client. Rust and GPUI, ad-free, no Electron.**
+**A native Windows 10/11 x64 YouTube Music client. Rust and GPUI, ad-free, no Electron.**
 
 <p align="center">
-  <a href="https://github.com/SimoHypers/limusic/releases/latest"><img alt="GitHub Downloads" src="https://img.shields.io/github/downloads/SimoHypers/limusic/total?style=for-the-badge&label=DOWNLOADS&color=a4c400"></a>
-  <a href="https://github.com/SimoHypers/limusic/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/SimoHypers/limusic?display_name=release&style=for-the-badge&color=a10935"></a>
-  <img alt="License" src="https://img.shields.io/github/license/SimoHypers/limusic?style=for-the-badge&color=1881cc">
-  <a href="https://hosted.weblate.org/engage/limusic/"><img alt="Translation status" src="https://img.shields.io/weblate/progress/limusic?server=https%3A%2F%2Fhosted.weblate.org&style=for-the-badge&label=TRANSLATED&color=6a3fb5"></a>
-  <a href="https://limusic.app"><img alt="Website" src="https://img.shields.io/badge/WEBSITE-limusic-e5486e?style=for-the-badge"></a>
-  <a href="https://discord.gg/jWWydPV3FF"><img alt="Discord" src="https://img.shields.io/badge/DISCORD-join-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
-  <a href="https://ko-fi.com/simohypers"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/KO--FI-support-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white"></a>
+  <a href="https://github.com/mYagoSec/limusic/releases"><img alt="Fork releases" src="https://img.shields.io/github/downloads/mYagoSec/limusic/total?style=for-the-badge&label=FORK%20DOWNLOADS&color=a4c400"></a>
+  <a href="https://github.com/mYagoSec/limusic/releases"><img alt="Fork release" src="https://img.shields.io/github/v/release/mYagoSec/limusic?display_name=release&style=for-the-badge&color=a10935"></a>
+  <img alt="License" src="https://img.shields.io/github/license/mYagoSec/limusic?style=for-the-badge&color=1881cc">
+  <a href="https://github.com/mYagoSec/limusic/discussions"><img alt="GitHub Discussions" src="https://img.shields.io/badge/DISCUSSIONS-GitHub-181717?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://github.com/mYagoSec/limusic/issues"><img alt="Issues" src="https://img.shields.io/github/issues/mYagoSec/limusic?style=for-the-badge&label=ISSUES"></a>
   <br>
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logoColor=white">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=apple&logoColor=white">
+  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white">
 </p>
 
+> **Independent fork:** this repository is a community fork of
+> [SimoHypers/LiMusic](https://github.com/SimoHypers/limusic). It keeps the upstream project's
+> Rust/GPUI/libmpv foundation, but its code, releases, issue tracker, install identity and user
+> profile are maintained separately here. It is not an official upstream release or endorsement.
+> The fork targets Windows 10/11 x64 only. Its only planned distributable is the Setup.exe installer; it has not published a validated installer yet.
+
 **Limusic** talks directly to YouTube's internal API and plays audio through libmpv: no bundled
-browser runtime, no backend server, no ads in the audio. It started as a desktop rebuild of the
-playback engine behind [Metrolist](https://github.com/mostafaalagamy/Metrolist), an Android
-YouTube Music client, and grew from there.
+browser runtime, no ads in the audio. It started as a desktop rebuild of the playback engine behind
+[Metrolist](https://github.com/mostafaalagamy/Metrolist), an Android YouTube Music client, and grew
+from there.
 
 </div>
 
@@ -32,10 +34,9 @@ YouTube Music client, and grew from there.
 
 ## Community
 
-Help, ideas, bug hunting and the first word on new versions and betas all happen on the Limusic
-Discord.
-
-<a href="https://discord.gg/jWWydPV3FF"><img alt="Join the Discord" src="https://img.shields.io/badge/Join_the_Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
+This fork uses its own [GitHub Discussions](https://github.com/mYagoSec/limusic/discussions) for
+ideas and questions, and [GitHub Issues](https://github.com/mYagoSec/limusic/issues) for bug reports.
+The upstream project's Discord and donation channels are not channels for this fork.
 
 ---
 
@@ -86,9 +87,9 @@ Discord.
 **Together**
 
 - Listen Together rooms with friends
-- Link [Limusic for Android](https://github.com/SimoHypers/limusic-android) and move the music between them
+- Link the upstream [Limusic for Android](https://github.com/SimoHypers/limusic-android) companion and move music between devices
 - Last.fm and ListenBrainz scrobbling
-- Discord Rich Presence
+- Optional Discord Rich Presence (requires a Discord application ID registered for this fork; disabled until configured)
 
 </td>
 </tr>
@@ -99,9 +100,9 @@ Discord.
 
 - Mini player and fullscreen theater mode
 - Tray icon, optional start on login
-- Media keys and now playing on every OS
+- Media keys and now playing on Windows
 - `Ctrl+K` to search, `Ctrl+H` for every shortcut
-- Self-updating builds
+- Windows Setup.exe installer; automatic updates remain disabled until the fork has its own signed release channel
 
 </td>
 <td valign="top">
@@ -137,28 +138,20 @@ Discord.
 <h2 align="center">Download & Install</h2>
 
 <p align="center">
-  <a href="https://github.com/SimoHypers/limusic/releases/latest">
+  <a href="https://github.com/mYagoSec/limusic/releases">
     <img src="https://img.shields.io/badge/GitHub_Releases-100000?style=for-the-badge&logo=github&logoColor=white" height="40">
   </a>
 </p>
 
-| Platform | File | Notes |
-|---|---|---|
-| Windows | `-setup.exe` | Self-updating |
-| Linux | `.AppImage` | Self-updating. Needs glibc 2.39+ (Ubuntu 24.04+, Debian 13+, Fedora 40+), libmpv 2 and WebKitGTK 4.1 from your distribution; without libmpv it says which package to install |
-| Linux (Ubuntu/Debian) | `.deb` | No self-update. Needs Ubuntu 24.04+ / Debian 13+; apt pulls the rest in for you |
-| Linux (Fedora) | `.rpm` | No self-update. Needs Fedora 40+; dnf pulls the rest in for you |
-| macOS 15+ (Apple Silicon) | `.dmg` | Self-updating. Unsigned, so the first launch needs `xattr -dr com.apple.quarantine /Applications/Limusic.app` |
-| macOS (Intel) | none | Build from source, see [native/README.md](native/README.md#macos-apple-silicon). Untested |
+No validated fork release has been published yet. The release link above will contain this
+fork's Windows 10/11 x64 NSIS installer (`limusic-native-setup.exe`) after the Windows build,
+tests, install/uninstall smoke test and local runtime checks pass. Automatic updates are disabled
+until the fork has its own signed release channel. **Do not install upstream binaries as a
+substitute:** this fork uses a separate app identity, profile and installer.
 
-Community-maintained repositories, packaged and updated by their maintainers rather than by this project:
-
-| Platform | Source | Notes |
-|---|---|---|
-| Linux (Arch) | [AUR](https://aur.archlinux.org/packages/limusic-bin) | `yay -S limusic-bin`, or `yay -S limusic-bin-prerelease` for release candidates. Maintained by [@xiryuudev](https://github.com/xiryuudev), updates through pacman |
-| Linux (Fedora COPR) | [COPR](https://copr.fedorainfracloud.org/coprs/oguzkarayemis/limusic/) | `sudo dnf copr enable oguzkarayemis/limusic` then `sudo dnf install limusic`. Maintained by [@oguzkarayemis](https://github.com/oguzkarayemis), updates through dnf |
-| Linux (openSUSE Tumbleweed) | [OBS](https://build.opensuse.org/package/show/home:itachi_re/limusic) | `sudo zypper ar -p 100 https://download.opensuse.org/repositories/home:/itachi_re/openSUSE_Tumbleweed/home:itachi_re.repo` then `sudo zypper install limusic`. Maintained by [@itachi-re](https://github.com/itachi-re), updates through zypper. The repo carries the maintainer's other packages too, so `-p 100` keeps it below the distro repos |
-
+Windows 10/11 x64 is the only supported platform for this fork. It does not publish Linux or
+macOS builds, installers or portable packages. See [native/README.md](native/README.md) for
+Windows build requirements and test instructions.
 ---
 
 ## Scrobbling & Discord
@@ -176,9 +169,9 @@ play counts as).
   Plays submit as `playing_now` on start and one `single` listen at the same
   halfway-or-four-minutes point. A new MetaBrainz account has to verify its email first, or
   ListenBrainz turns every listen away (the Scrobbling tab says so).
-- **Discord**: click the Discord mark to toggle Rich Presence. Green dot means
-  it's live. The card shows the track, artist, album art, and a progress bar, and
-  it disappears when you pause.
+- **Discord Rich Presence**: upstream builds use their own Discord application. This fork
+  deliberately does not reuse that application ID; Rich Presence stays disabled until a
+  fork-owned Discord application is registered and `LIMUSIC_FORK_DISCORD_APP_ID` is supplied at build time.
 
 Last.fm needs your own API credentials, and they are not in the repo. Get a key at
 [last.fm/api/account/create](https://www.last.fm/api/account/create). Limusic looks for the
@@ -186,9 +179,7 @@ pair in three places and takes the first that has both:
 
 1. `LIMUSIC_LASTFM_API_KEY` and `LIMUSIC_LASTFM_API_SECRET` in the environment.
 2. A `lastfm.keys` file in the app's config directory, holding the same two names, one per
-   line. That is `~/.config/com.limusic.desktop/lastfm.keys` on Linux,
-   `~/Library/Application Support/com.limusic.desktop/lastfm.keys` on macOS, and
-   `%APPDATA%\com.limusic.desktop\lastfm.keys` on Windows.
+    line. On Windows it is `%APPDATA%\com.myagosec.limusic\lastfm.keys`.
 3. `crates/core/lastfm.keys` at build time, which is how official release builds carry them.
 
 Building from source? Either write the file in `crates/core/` before building, and the values
@@ -228,7 +219,7 @@ work.
 
 ### Limusic Lyrics and the lyric editor
 
-[Limusic Lyrics](https://limusic.app/lyrics/) is the project's own lyrics service, filed by video, so a lyric
+[Limusic Lyrics](https://limusic.app/lyrics/) is currently the upstream project's lyrics service, filed by video, so a lyric
 is timed to the exact upload you're playing. It is filled by the people who use
 the app.
 
@@ -264,10 +255,9 @@ drop out the moment a song is ready, right where you are in it. Prepared songs
 are kept on disk up to a size you choose, so they play straight away next time.
 
 Light and Balanced keep up with playback on a processor; Best is meant for a
-graphics card. The **Processor** setting picks one: on Windows Auto uses the
-graphics card through DirectML, on Linux it's an opt-in through Vulkan (Intel,
-AMD and NVIDIA), and on Apple Silicon an opt-in through CoreML. Songs over 15
-minutes keep their vocals, and karaoke is off while a proxy is set.
+graphics card. On Windows, the **Processor** setting's Auto option uses the
+graphics card through DirectML. Songs over 15 minutes keep their vocals, and
+karaoke is off while a proxy is set.
 
 ---
 
@@ -321,7 +311,7 @@ cargo build -p limusic-login    # the sign-in window
 cd native && cargo run          # the app
 ```
 
-What to install first on Linux, Windows and macOS is in
+Windows 10/11 x64 build requirements and commands are in
 [native/README.md](native/README.md#build-it-yourself).
 
 ---
@@ -343,22 +333,18 @@ What to install first on Linux, Windows and macOS is in
 
 ---
 
-## Star History
+## Project history
 
-<a href="https://www.star-history.com/?repos=simohypers%2Flimusic&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=simohypers/limusic&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=simohypers/limusic&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=simohypers/limusic&type=date&legend=top-left" />
- </picture>
-</a>
+This fork begins from the upstream LiMusic codebase. Its implementation history and future changes
+are tracked in [this repository](https://github.com/mYagoSec/limusic).
 
 ---
 
 ## Support
 
-Limusic is free and stays free. If it earned a coffee,
-[ko-fi.com/simohypers](https://ko-fi.com/simohypers) is where to leave one.
+This community fork currently has no separate donation channel. To help, report reproducible bugs
+through [Issues](https://github.com/mYagoSec/limusic/issues) or discuss ideas in
+[Discussions](https://github.com/mYagoSec/limusic/discussions).
 
 ---
 

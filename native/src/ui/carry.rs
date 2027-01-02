@@ -54,8 +54,21 @@ const MAX_PINS: usize = 3;
 /// The Tauri app's interface face "System" (`FONTS` in theme.svelte.ts).
 const SYSTEM_STACK: &str = "ui-sans-serif";
 
-/// Carries the Tauri app's preferences over, if that app has left them here and this profile has
-/// not had them yet. Before anything reads its settings: the theme, the fonts, the zoom.
+/// The inherited Tauri preferences are imported only when the owner explicitly opts in.
+fn upstream_import_enabled(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
+/// The old Tauri profile is a sibling of this fork's profile under the same data root.
+fn upstream_data_dir(data_dir: &Path) -> PathBuf {
+    data_dir
+        .parent()
+        .map(|parent| parent.join("com.limusic.desktop"))
+        .unwrap_or_else(|| data_dir.to_path_buf())
+}
+
+/// Carries preferences from a backup in this fork's own DB, or from the upstream profile after an
+/// explicit opt-in. It never reads the upstream profile during an ordinary fork launch.
 pub fn run(db: &Db, data_dir: &Path, fonts_dir: &Path) {
     let first = db.get_setting(DONE_KEY).is_none();
     if !first && db.get_setting(LOOK_DONE_KEY).is_some() {
@@ -70,10 +83,22 @@ pub fn run(db: &Db, data_dir: &Path, fonts_dir: &Path) {
             }
         },
         // The Tauri app before 1.6, or never run on this profile: then the next start looks again.
-        None => match webview_files(data_dir).iter().find_map(|f| webview_prefs(f)) {
-            Some(web) => web,
-            None => return,
-        },
+        None => {
+            // The upstream Tauri profile is a different installation. Never read it implicitly:
+            // the fork imports its old WebView preferences only when the owner explicitly opts in.
+            let allow_upstream = std::env::var("LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS").ok();
+            if !upstream_import_enabled(allow_upstream.as_deref()) {
+                tracing::debug!(
+                    "carry: upstream WebView import is disabled; keeping a clean fork profile"
+                );
+                return;
+            }
+            let legacy_data_dir = upstream_data_dir(data_dir);
+            match webview_files(&legacy_data_dir).iter().find_map(|f| webview_prefs(f)) {
+                Some(web) => web,
+                None => return,
+            }
+        }
     };
     let mut plan = Plan::default();
     let fonts = if first { adopt_fonts(&web, fonts_dir, &mut plan) } else { HashMap::default() };
@@ -561,6 +586,23 @@ mod tests {
             db.set_setting(k, v);
         }
         db
+    }
+
+    #[test]
+    fn upstream_profile_is_a_sibling_of_the_fork_profile() {
+        let fork = PathBuf::from("/home/test/.local/share/com.myagosec.limusic");
+        assert_eq!(
+            upstream_data_dir(&fork),
+            PathBuf::from("/home/test/.local/share/com.limusic.desktop")
+        );
+    }
+
+    #[test]
+    fn upstream_carry_requires_an_explicit_opt_in() {
+        assert!(!upstream_import_enabled(None));
+        assert!(!upstream_import_enabled(Some("0")));
+        assert!(!upstream_import_enabled(Some("true")));
+        assert!(upstream_import_enabled(Some("1")));
     }
 
     #[test]

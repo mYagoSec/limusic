@@ -25,8 +25,8 @@ pub fn make(server: &str, code: &str) -> String {
     format!("{code}@{s}")
 }
 
-/// The room as a link, because chat apps only make https clickable: limusic.app/listen/ shows the
-/// invite and hands it to `limusic://listen/<invite>`. The invite rides in the fragment, so it
+/// The room as a link, because chat apps only make https clickable: the web page shows the invite
+/// and hands it to `limusic-myagosec://listen/<invite>`. The invite rides in the fragment, so it
 /// never reaches a server.
 pub fn make_link(server: &str, code: &str) -> String {
     if code.is_empty() {
@@ -39,8 +39,16 @@ pub fn make_link(server: &str, code: &str) -> String {
 pub fn parse_link(raw: &str) -> Option<Invite> {
     let s = raw.trim();
     let lower = s.to_ascii_lowercase();
-    let rest = if lower.starts_with("limusic://listen/") {
-        let rest = &s["limusic://listen/".len()..];
+    let deep_link_prefix = if lower.starts_with("limusic-myagosec://listen/") {
+        Some("limusic-myagosec://listen/")
+    } else if lower.starts_with("limusic://listen/") {
+        // Accept old upstream invites when pasted manually; this fork registers only its own scheme.
+        Some("limusic://listen/")
+    } else {
+        None
+    };
+    let rest = if let Some(prefix) = deep_link_prefix {
+        let rest = &s[prefix.len()..];
         let rest = rest.strip_suffix('/').unwrap_or(rest);
         if rest.contains(['/', '?', '#']) || rest.contains(char::is_whitespace) {
             return None;
@@ -147,8 +155,14 @@ mod tests {
                 room(server, "K7QX2M"),
                 "{server}"
             );
-            let deep = format!("limusic://listen/{}", urlencoding::encode(&make(server, "K7QX2M")));
+            let deep = format!(
+                "limusic-myagosec://listen/{}",
+                urlencoding::encode(&make(server, "K7QX2M"))
+            );
             assert_eq!(parse_link(&deep), room(server, "K7QX2M"), "{server}");
+            let legacy =
+                format!("limusic://listen/{}", urlencoding::encode(&make(server, "K7QX2M")));
+            assert_eq!(parse_link(&legacy), room(server, "K7QX2M"), "legacy {server}");
         }
         assert_eq!(parse_link("  LIMUSIC://listen/k7qx2m/ "), room("", "K7QX2M"));
         assert_eq!(parse_link("https://limusic.app/listen#k7qx2m"), room("", "K7QX2M"));
@@ -159,6 +173,7 @@ mod tests {
             "https://limusic.app/listen/",
             "https://limusic.app/listen/#",
             "https://evil.example/listen/#K7QX2M",
+            "limusic-myagosec://other/K7QX2M",
             "limusic://other/K7QX2M",
             "limusic://listen",
             "limusic://listen/a/b",

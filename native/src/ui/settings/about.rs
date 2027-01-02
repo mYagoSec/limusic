@@ -6,21 +6,16 @@ use gpui::{
     FontWeight, Window,
 };
 use gpui_component::button::ButtonVariants as _;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon};
+use gpui_component::{ActiveTheme as _, Disableable as _};
 use limusic_core::db::Db;
 use limusic_core::diagnostics;
 
-use super::super::tracks::Hi;
 use super::super::widgets;
 use super::super::{nav, toast, updates};
 use super::rows::{self, Row, Section};
 use super::{redraw, Settings};
 use crate::i18n::{t, tf};
 use crate::theme;
-
-/// The sidebar's Discord button opens it too.
-pub(in crate::ui) const DISCORD_URL: &str = "https://discord.gg/jWWydPV3FF";
-const KOFI_URL: &str = "https://ko-fi.com/simohypers";
 
 impl Settings {
     pub(super) fn about(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Vec<Section> {
@@ -71,14 +66,6 @@ impl Settings {
                     .text_color(muted)
                     .child(t("settings.about.description_native")),
             );
-        let link = |id: &'static str, icon: &'static str, label: String, url: &'static str| {
-            widgets::button(id)
-                .secondary()
-                .px_3()
-                .icon(Icon::new(Hi(icon)))
-                .label(label)
-                .on_click(move |_, _, cx| cx.open_url(url))
-        };
         let report = widgets::button("report-issue")
             .primary()
             .px_3()
@@ -101,31 +88,8 @@ impl Settings {
             .px_3()
             .label(t("common.save"))
             .on_click(|_, _, cx| save_diagnostics(cx));
-        vec![
+        let mut sections = vec![
             Section::bare(hero),
-            Section::new(
-                "settings.sections.support",
-                vec![
-                    Row::new("settings.about.discord")
-                        .hint("settings.about.discord_hint")
-                        .tall()
-                        .control(link(
-                            "about-discord",
-                            "DiscordIcon",
-                            t("settings.about.discord_button"),
-                            DISCORD_URL,
-                        )),
-                    Row::new("settings.about.kofi")
-                        .hint("settings.about.kofi_hint")
-                        .tall()
-                        .control(link(
-                            "about-kofi",
-                            "Coffee02Icon",
-                            t("settings.about.kofi_button"),
-                            KOFI_URL,
-                        )),
-                ],
-            ),
             Section::new(
                 "settings.sections.whats_new",
                 vec![Row::new("settings.about.changelog")
@@ -140,39 +104,42 @@ impl Settings {
                             }),
                     )],
             ),
-            Section::new(
-                "settings.sections.updates",
-                vec![
-                    self.update_row(cx),
-                    Row::new("settings.general.update_banner")
-                        .hint("settings.general.update_banner_hint")
-                        .tall()
-                        .control(self.flag("update_banner", true, cx, |_, on, cx| {
-                            updates::banner_switched(on, cx)
-                        })),
-                    Row::new("settings.about.beta")
-                        .hint("settings.about.beta_hint")
-                        .tall()
-                        .control(self.beta_switch(cx)),
-                    back_row(cx),
-                ],
-            ),
-            Section::new(
-                "settings.sections.report",
-                vec![
-                    Row::new("settings.about.diagnostics")
-                        .hint("settings.about.diagnostics_hint")
-                        .tall()
-                        .control(copy),
-                    Row::new("settings.about.diagnostics_save")
-                        .hint("settings.about.diagnostics_save_hint")
-                        .control(save),
-                    Row::new("settings.about.report_issue")
-                        .hint("settings.about.report_issue_hint")
-                        .control(report),
-                ],
-            ),
-        ]
+        ];
+        if crate::update::ENABLED {
+            let mut update_rows = vec![
+                self.update_row(cx),
+                Row::new("settings.general.update_banner")
+                    .hint("settings.general.update_banner_hint")
+                    .tall()
+                    .control(self.flag("update_banner", true, cx, |_, on, cx| {
+                        updates::banner_switched(on, cx)
+                    })),
+                Row::new("settings.about.beta")
+                    .hint("settings.about.beta_hint")
+                    .tall()
+                    .control(self.beta_switch(cx)),
+            ];
+            if crate::update::CLASSIC_HANDOFF_ENABLED {
+                update_rows.push(back_row(cx));
+            }
+            sections.push(Section::new("settings.sections.updates", update_rows));
+        }
+        sections.push(Section::new(
+            "settings.sections.report",
+            vec![
+                Row::new("settings.about.diagnostics")
+                    .hint("settings.about.diagnostics_hint")
+                    .tall()
+                    .control(copy),
+                Row::new("settings.about.diagnostics_save")
+                    .hint("settings.about.diagnostics_save_hint")
+                    .control(save),
+                Row::new("settings.about.report_issue")
+                    .hint("settings.about.report_issue_hint")
+                    .control(report),
+            ],
+        ));
+        sections
     }
 }
 
@@ -339,7 +306,7 @@ fn bug_form(version: &str, system: &str) -> String {
             .collect::<String>()
     };
     format!(
-        "https://github.com/SimoHypers/limusic/issues/new?template=bug_report.yml&version={}&system={}",
+        "https://github.com/mYagoSec/limusic/issues/new?template=bug_report.yml&version={}&system={}",
         q(version),
         q(system)
     )

@@ -1252,12 +1252,12 @@ impl Sidebar {
             .children(on("discord").then(|| {
                 Self::tool(
                     "sb-discord",
-                    "DiscordIcon",
-                    t("nav.discord"),
+                    "Globe02Icon",
+                    t("nav.community"),
                     None,
                     muted,
                     cx,
-                    |_, _, cx| cx.open_url(super::settings::DISCORD_URL),
+                    |_, _, cx| cx.open_url("https://github.com/mYagoSec/limusic/discussions"),
                 )
             }))
             .children(on("theme").then(|| {

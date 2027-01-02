@@ -15,6 +15,7 @@ mod autoscroll;
 mod backup;
 mod bar;
 mod bell;
+mod best_part;
 mod cards;
 pub mod carry;
 mod changelog;
@@ -278,10 +279,27 @@ pub fn open(state: Arc<AppState>, mut rx: UnboundedReceiver<Msg>, cx: &mut App) 
                 Msg::TrayMenu => crate::tray::sync(),
                 Msg::Event(name, json) => {
                     let v: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
+                    let is_best_part = name == "best-part";
+                    if is_best_part {
+                        tracing::info!(payload = %json, "Native UI received Best Part event");
+                    }
                     playback.update(cx, |p, cx| {
-                        if p.apply(&name, &v) {
+                        let best_part_before = p.best_part;
+                        let applied = p.apply(&name, &v);
+                        if is_best_part {
+                            tracing::info!(
+                                applied,
+                                target_secs = ?p.best_part,
+                                current_video_id = ?p.now.as_ref().map(|now| now.video_id.as_str()),
+                                "Native UI processed Best Part event"
+                            );
+                        }
+                        if applied {
                             if name == "position" {
-                                cx.emit(crate::model::Tick)
+                                cx.emit(crate::model::Tick);
+                                if p.best_part != best_part_before {
+                                    cx.notify();
+                                }
                             } else {
                                 cx.notify()
                             }

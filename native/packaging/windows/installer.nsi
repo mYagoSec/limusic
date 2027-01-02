@@ -1,29 +1,21 @@
-; Limusic's Windows setup (native/DECISIONS.md D87): installs for the current user only, so
-; no admin prompt, into %LOCALAPPDATA%\Programs\Limusic Native, with a Start menu entry and an
-; uninstaller. Built on Linux by native.yml's windows-setup job:
+; Limusic fork setup. This install is separate from the upstream app:
+; - its own installation folder, Start menu entry and uninstall record
+; - its own limusic-myagosec:// protocol handler
+; - it never changes or uninstalls the original Limusic application.
 ;
-;   makensis -DVERSION=<version> -DSRC=<the build's folder> -DICON=<icon.ico> -DOUT=<setup.exe> installer.nsi
-;
-; The app updates itself by running the next setup with /S /UPDATE and quitting (native/src/update.rs):
-; the setup waits until the app has exited, installs over it, and starts it again.
-;
-; It never touches the profile, which the classic Limusic app shares, nor the classic app itself: this
-; app uninstalls that one once it has proved it runs (native/src/takeover.rs, D140).
+; The app updates itself by running the next setup with /S /UPDATE and quitting.
 
 Unicode true
 ManifestDPIAware true
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
-; What users read. The folder, the exe and the uninstall key keep the alphas' names, so a setup
-; finds and updates a copy installed before the rename (D121). The Start menu entry has the classic
-; app's file name (limusic.lnk, Windows ignores case), so it replaces that one and a pinned tile
-; stays (D141).
-!define NAME "Limusic"
-!define DIR "Limusic Native"
+!define NAME "Limusic (mYagoSec)"
+!define DIR "Limusic mYagoSec"
 !define EXE "limusic-native.exe"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LimusicNative"
-!define LINK_KEY "Software\Classes\limusic"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LimusicMyagoSec"
+!define LINK_KEY "Software\Classes\limusic-myagosec"
+!define KILL_MAIN_PROCESS_COMMAND "JAB0AGEAcgBnAGUAdAAgAD0AIAAkAGUAbgB2ADoATABJAE0AVQBTAEkAQwBfAFQAQQBSAEcARQBUAAoARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIAAtAEMAbABhAHMAcwBOAGEAbQBlACAAVwBpAG4AMwAyAF8AUAByAG8AYwBlAHMAcwAgAC0ARgBpAGwAdABlAHIAIAAiAE4AYQBtAGUAPQAnAGwAaQBtAHUAcwBpAGMALQBuAGEAdABpAHYAZQAuAGUAeABlACcAIgAgAHwACgAgACAAIAAgAFcAaABlAHIAZQAtAE8AYgBqAGUAYwB0ACAAewAgACQAXwAuAEUAeABlAGMAdQB0AGEAYgBsAGUAUABhAHQAaAAgAC0AaQBlAHEAIAAkAHQAYQByAGcAZQB0ACAAfQAgAHwACgAgACAAIAAgAEYAbwByAEUAYQBjAGgALQBPAGIAagBlAGMAdAAgAHsAIAAmACAAIgAkAGUAbgB2ADoAUwB5AHMAdABlAG0AUgBvAG8AdABcAFMAeQBzAHQAZQBtADMAMgBcAHQAYQBzAGsAawBpAGwAbAAuAGUAeABlACIAIAAvAFAASQBEACAAJABfAC4AUAByAG8AYwBlAHMAcwBJAGQAIAAvAFQAIAAvAEYAIAB8ACAATwB1AHQALQBOAHUAbABsACAAfQAKAA=="
 
 Name "${NAME}"
 OutFile "${OUT}"
@@ -33,11 +25,13 @@ InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "nsDialogs.nsh"
 !include "FileFunc.nsh"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
+Page custom InstallRunningPage InstallRunningPageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -45,9 +39,83 @@ InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 !insertmacro MUI_LANGUAGE "English"
 
 Var Update
+Var RunningDialog
+Var RunningStatus
+Var KillRunningButton
 
-; The running app's exe cannot be opened for writing. An update starts the setup just before the
-; app quits, so a silent run waits up to 30 s for it; run by hand with the app open, it asks.
+Function IsMainAppBusy
+  StrCpy $R7 0
+  IfFileExists "$INSTDIR\${EXE}" 0 done
+  ClearErrors
+  FileOpen $R8 "$INSTDIR\${EXE}" a
+  IfErrors busy
+  FileClose $R8
+  Goto done
+  busy:
+    StrCpy $R7 1
+  done:
+  Push $R7
+FunctionEnd
+
+Function InstallRunningPage
+  Call IsMainAppBusy
+  Pop $R0
+  StrCmp $R0 1 showPage
+  Abort
+
+  showPage:
+    nsDialogs::Create 1018
+    Pop $RunningDialog
+    StrCmp $RunningDialog error pageError
+
+    ${NSD_CreateLabel} 0 0 100% 28u "Limusic is currently running. It must be closed before the installer can replace its files."
+    Pop $RunningStatus
+    ${NSD_CreateButton} 0 40u 100% 14u "Kill Limusic and continue"
+    Pop $KillRunningButton
+    ${NSD_OnClick} $KillRunningButton KillRunningProcess
+    nsDialogs::Show
+    Goto pageDone
+
+  pageError:
+    Abort
+  pageDone:
+FunctionEnd
+
+Function KillMainApp
+  ; Restrict termination to the process whose executable path is this fork's install path.
+  ; This avoids killing the upstream app if it shares the same image filename.
+  System::Call 'Kernel32::SetEnvironmentVariableW(w, w) i ("LIMUSIC_TARGET", "$INSTDIR\${EXE}").r9'
+  StrCmp $R9 0 killMainDone
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -EncodedCommand ${KILL_MAIN_PROCESS_COMMAND}'
+  Pop $R8
+  System::Call 'Kernel32::SetEnvironmentVariableW(w, p) i ("LIMUSIC_TARGET", 0).r9'
+  killMainDone:
+FunctionEnd
+
+Function KillRunningProcess
+  Pop $R0
+  Call KillMainApp
+  Sleep 500
+  Call IsMainAppBusy
+  Pop $R2
+  StrCmp $R2 0 appStopped
+  ${NSD_SetText} $RunningStatus "Limusic is still running. Try Kill again or cancel setup."
+  Goto killDone
+
+  appStopped:
+    ${NSD_SetText} $RunningStatus "Limusic was closed. Click Next to continue."
+  killDone:
+FunctionEnd
+
+Function InstallRunningPageLeave
+  Call IsMainAppBusy
+  Pop $R0
+  StrCmp $R0 0 pageLeaveDone
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Limusic is still running. Use the Kill Limusic and continue button before proceeding."
+  Abort
+  pageLeaveDone:
+FunctionEnd
+
 !macro WAIT_FOR_APP un
 Function ${un}WaitForApp
   StrCpy $R0 0
@@ -60,11 +128,24 @@ Function ${un}WaitForApp
     Goto free
   busy:
     IfSilent wait
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close ${NAME}, then press Retry." IDRETRY loop
-    Quit
+    !if "${un}" == ""
+      StrCmp $R0 0 askKill
+      MessageBox MB_OK|MB_ICONSTOP "Limusic is still running and could not be closed. Close it manually, then restart setup."
+      Quit
+      askKill:
+        StrCpy $R0 1
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION "Limusic is still running. Kill its process and continue installing?" IDYES killProcess
+        Quit
+      killProcess:
+        Call KillMainApp
+        Sleep 500
+        Goto loop
+    !else
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close ${NAME}, then press Retry." IDRETRY loop
+      Quit
+    !endif
   wait:
     IntOp $R0 $R0 + 1
-    ; Still running: leave everything as it was.
     IntCmp $R0 60 0 +3 0
       SetErrorLevel 2
       Quit
@@ -76,8 +157,7 @@ FunctionEnd
 !insertmacro WAIT_FOR_APP ""
 !insertmacro WAIT_FOR_APP "un."
 
-; `limusic://`, which a Listen Together invite's page opens: the same key the classic setup writes. The
-; classic uninstaller deletes it only while it names the classic exe, so the takeover leaves ours.
+; The fork registers only its private URI scheme. The upstream limusic:// handler is untouched.
 !macro OPEN_LINKS_WITH exe
   WriteRegStr HKCU "${LINK_KEY}" "" "URL:${NAME}"
   WriteRegStr HKCU "${LINK_KEY}" "URL Protocol" ""
@@ -95,15 +175,14 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; Every file of the build, here and in the uninstaller below: a new one goes in both lists.
 Section
   Call WaitForApp
   SetOutPath "$INSTDIR"
   File "${SRC}\limusic-native.exe"
   File "${SRC}\limusic-login.exe"
+  File "${SRC}\limusic-loop-test.exe"
+  File "${SRC}\Test-LoopPlayer.ps1"
   File "${SRC}\libmpv-2.dll"
-  ; Both exes need the Visual C++ runtime, which a clean Windows lacks: app-local, as Microsoft allows.
-  ; The msvcp140 two are for karaoke's ONNX Runtime (crates/karaoke/src/runtime.rs).
   File "${SRC}\vcruntime140.dll"
   File "${SRC}\vcruntime140_1.dll"
   File "${SRC}\msvcp140.dll"
@@ -111,15 +190,12 @@ Section
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
-  ; The alphas' and betas' entries, which pointed at the same exe.
-  Delete "$SMPROGRAMS\${DIR}.lnk"
-  Delete "$SMPROGRAMS\Limusic Beta.lnk"
   !insertmacro OPEN_LINKS_WITH "$INSTDIR\${EXE}"
 
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Limusic"
-  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/SimoHypers/limusic"
+  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "mYagoSec"
+  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/mYagoSec/limusic"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
@@ -138,31 +214,23 @@ Section "Uninstall"
   Call un.WaitForApp
   Delete "$INSTDIR\limusic-native.exe"
   Delete "$INSTDIR\limusic-login.exe"
+  Delete "$INSTDIR\limusic-loop-test.exe"
+  Delete "$INSTDIR\Test-LoopPlayer.ps1"
   Delete "$INSTDIR\libmpv-2.dll"
   Delete "$INSTDIR\vcruntime140.dll"
   Delete "$INSTDIR\vcruntime140_1.dll"
   Delete "$INSTDIR\msvcp140.dll"
   Delete "$INSTDIR\msvcp140_1.dll"
   Delete "$INSTDIR\uninstall.exe"
-  ; Only when empty: never a folder the user put something in.
   RMDir "$INSTDIR"
-  ; A classic app still here (Back to the classic app) gets its Start menu entry back, ours has its
-  ; name, and the links. Its uninstall entry names the exe in quotes. Links that another program has
-  ; taken since stay with it.
-  ReadRegStr $1 HKCU "${LINK_KEY}\shell\open\command" ""
-  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\limusic" "DisplayIcon"
-  StrCpy $0 $0 -1 1
-  ${If} $0 != ""
-  ${AndIf} ${FileExists} "$0"
-    CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$0"
-    ${If} $1 == '"$INSTDIR\${EXE}" "%1"'
-      !insertmacro OPEN_LINKS_WITH "$0"
-    ${EndIf}
-  ${Else}
-    Delete "$SMPROGRAMS\${NAME}.lnk"
-    ${If} $1 == '"$INSTDIR\${EXE}" "%1"'
-      DeleteRegKey HKCU "${LINK_KEY}"
-    ${EndIf}
+  Delete "$SMPROGRAMS\${NAME}.lnk"
+
+  ReadRegStr $0 HKCU "${LINK_KEY}\shell\open\command" ""
+  ${If} $0 == '"$INSTDIR\${EXE}" "%1"'
+    DeleteRegKey HKCU "${LINK_KEY}"
   ${EndIf}
+  ; Remove only this fork's own startup and notification registrations.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "limusic-myagosec"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.myagosec.limusic"
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd

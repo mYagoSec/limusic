@@ -20,7 +20,7 @@ pub enum Msg {
     /// Show and focus the window: an MPRIS Raise, a second launch handing off to us, the tray.
     Raise,
     /// A link handed in from outside (#348): `limusic-native <link>` at launch, a second launch
-    /// through the single-instance guard, or a `limusic://` open on macOS. Raw strings, as from
+    /// through the single-instance guard, or a `limusic-myagosec://` open on macOS. Raw strings, as from
     /// the Tauri app's `LAUNCH_ARGS`: the window decides what a link means, once.
     OpenLink(Vec<String>),
     /// A global hotkey pressed, or what the system or desktop made of the bindings (D104).

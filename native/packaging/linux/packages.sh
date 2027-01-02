@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
-# Limusic as a .deb and an .rpm (native/DECISIONS.md D129, D141), from the same two binaries as the
-# AppImage. Neither bundles a library: each names what it loads, by package (dpkg-shlibdeps) or by
-# soname (rpmbuild reads the ELF files), so the system's package manager brings libmpv 2, WebKitGTK
-# 4.1 and a new enough glibc (2.39, the build host's). The binaries live in /usr/lib/limusic-native,
-# where the app finds limusic-login beside itself, with /usr/bin/limusic-native linked to it. A
-# package copy never updates itself (update.rs: no AppImage, nothing to swap); its banner opens the
-# release page.
-#
-# The package is `limusic`, the classic app's name, so installing it upgrades that one in place, and
-# it takes the place of the betas' `limusic-native`. What a user of the classic package may point at
-# stays: `limusic.desktop` (a pinned launcher) and /usr/bin/limusic-app (their login entry).
-#
-#   native/packaging/linux/packages.sh <folder holding limusic-native and limusic-login> <out folder>
-#
-# Writes <out>/limusic-native-x86_64.deb and .rpm. Needs dpkg-dev and rpm, and the libraries the
-# binaries load installed as packages: dpkg-shlibdeps asks dpkg which package holds each one.
+# Install the fork beside the upstream Limusic package. Package name, library folder, executable
+# link, desktop IDs, icon and URI scheme are fork-specific; no files owned by upstream are replaced.
 set -euo pipefail
 [ $# = 2 ] || { echo "usage: $0 <bin folder> <out folder>" >&2; exit 2; }
 BIN="$(cd "$1" && pwd)"
@@ -23,72 +9,67 @@ OUT="$(cd "$2" && pwd)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ICONS="$HERE/../../../assets/icons"
 VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$HERE/../../Cargo.toml" | head -n 1)"
-# semver's prerelease hyphen is a tilde in both formats, which sorts it before the release:
-# 2.0.0~beta.9 < 2.0.0~beta.10 < 2.0.0. A hyphen would be a Debian revision and is refused by rpm.
 PV="${VERSION/-/\~}"
 SUMMARY="Desktop YouTube Music client"
-ABOUT="Plays YouTube Music without a browser or ads, with your library, synced lyrics, karaoke and
-listening together with friends."
+ABOUT="A desktop YouTube Music client fork with its own profile and system integration."
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 root="$work/root"
-install -Dm755 "$BIN/limusic-native" "$root/usr/lib/limusic-native/limusic-native"
-install -Dm755 "$BIN/limusic-login" "$root/usr/lib/limusic-native/limusic-login"
+LIBDIR="/usr/lib/limusic-myagosec"
+DESKTOP="limusic-myagosec.desktop"
+HIDDEN_DESKTOP="limusic-myagosec-hidden.desktop"
+ICON="limusic-myagosec.png"
+
+install -Dm755 "$BIN/limusic-native" "$root$LIBDIR/limusic-native"
+install -Dm755 "$BIN/limusic-login" "$root$LIBDIR/limusic-login"
 mkdir -p "$root/usr/bin"
-ln -s ../lib/limusic-native/limusic-native "$root/usr/bin/limusic-native"
-ln -s limusic-native "$root/usr/bin/limusic-app"
-install -Dm644 "$HERE/limusic-native.desktop" "$root/usr/share/applications/limusic.desktop"
-# The window's app id: KWin and the portals look for a file of that name. Hidden, and without the
-# window class, so docks match the window to limusic.desktop, nor `limusic://`, which that one opens.
-sed -e 's/^StartupWMClass=.*/NoDisplay=true/' -e '/^MimeType=/d' "$HERE/limusic-native.desktop" \
-  > "$root/usr/share/applications/limusic-native.desktop"
+ln -s ../lib/limusic-myagosec/limusic-native "$root/usr/bin/limusic-myagosec"
+
+# The package's command name is unique; the AppImage keeps its own internal binary name.
+sed 's/^Exec=limusic-native /Exec=limusic-myagosec /' "$HERE/limusic-native.desktop" \
+  > "$work/$DESKTOP"
+install -Dm644 "$work/$DESKTOP" "$root/usr/share/applications/$DESKTOP"
+sed -e 's/^StartupWMClass=.*/NoDisplay=true/' -e '/^MimeType=/d' "$work/$DESKTOP" \
+  > "$root/usr/share/applications/$HIDDEN_DESKTOP"
+
 for icon in 32:32x32 64:64x64 128:128x128 256:128x128@2x 512:icon; do
-  install -Dm644 "$ICONS/${icon#*:}.png" "$root/usr/share/icons/hicolor/${icon%%:*}x${icon%%:*}/apps/limusic-native.png"
+  install -Dm644 "$ICONS/${icon#*:}.png" \
+    "$root/usr/share/icons/hicolor/${icon%%:*}x${icon%%:*}/apps/$ICON"
 done
 
-# Vulkan is opened at run time, so neither format finds it; without it wgpu falls back to GL (EGL,
-# which WebKit brings), hence only recommended.
-
-# .deb. dpkg-shlibdeps wants a debian/control to read, whatever it says.
+# Vulkan is opened at run time; it remains a recommendation, not a hard package dependency.
 mkdir -p "$work/debian" "$root/DEBIAN"
-printf 'Source: limusic\n\nPackage: limusic\nArchitecture: amd64\n' > "$work/debian/control"
+printf 'Source: limusic-myagosec\n\nPackage: limusic-myagosec\nArchitecture: amd64\n' > "$work/debian/control"
 depends="$(cd "$work" && dpkg-shlibdeps -O \
-  -eroot/usr/lib/limusic-native/limusic-native -eroot/usr/lib/limusic-native/limusic-login \
+  -e"root$LIBDIR/limusic-native" -e"root$LIBDIR/limusic-login" \
   | sed -n 's/^shlibs:Depends=//p')"
 [ -n "$depends" ] || { echo "dpkg-shlibdeps found no dependencies" >&2; exit 1; }
 cat > "$root/DEBIAN/control" <<EOF
-Package: limusic
+Package: limusic-myagosec
 Version: $PV
 Architecture: amd64
-Maintainer: Limusic <https://github.com/SimoHypers/limusic/issues>
+Maintainer: mYagoSec (GitHub: https://github.com/mYagoSec/limusic)
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
 Depends: $depends
 Recommends: libvulkan1
-Provides: limusic-native
-Conflicts: limusic-native
-Replaces: limusic-native
 Section: sound
 Priority: optional
-Homepage: https://limusic.app
+Homepage: https://github.com/mYagoSec/limusic
 Description: $SUMMARY
-$(printf '%s\n' "$ABOUT" | sed 's/^/ /')
+ $ABOUT
 EOF
 dpkg-deb --root-owner-group -Zxz --build "$root" "$OUT/limusic-native-x86_64.deb" >/dev/null
 rm -r "$root/DEBIAN"
 
-# .rpm. Requires come from the ELF files (libmpv.so.2()(64bit), libc.so.6(GLIBC_2.39)(64bit), ...).
-# The binaries are already stripped: no debuginfo package, no build-id links, no brp scripts.
-cat > "$work/limusic.spec" <<EOF
-Name: limusic
+cat > "$work/limusic-myagosec.spec" <<EOF
+Name: limusic-myagosec
 Version: $PV
 Release: 1
 Summary: $SUMMARY
 License: GPL-3.0-or-later
-URL: https://limusic.app
+URL: https://github.com/mYagoSec/limusic
 Recommends: libvulkan.so.1()(64bit)
-Provides: limusic-native = %{version}-%{release}
-Obsoletes: limusic-native <= %{version}
 %global debug_package %{nil}
 %global _build_id_links none
 %global __os_install_post %{nil}
@@ -101,30 +82,30 @@ $ABOUT
 cp -a "$root/." "%{buildroot}/"
 
 %files
-/usr/bin/limusic-app
-/usr/bin/limusic-native
-/usr/lib/limusic-native
-/usr/share/applications/limusic.desktop
-/usr/share/applications/limusic-native.desktop
-/usr/share/icons/hicolor/*/apps/limusic-native.png
+/usr/bin/limusic-myagosec
+$LIBDIR
+/usr/share/applications/$DESKTOP
+/usr/share/applications/$HIDDEN_DESKTOP
+/usr/share/icons/hicolor/*/apps/$ICON
 EOF
-rpmbuild --quiet -bb --target x86_64 --define "_topdir $work/rpm" "$work/limusic.spec"
-mv "$work"/rpm/RPMS/x86_64/limusic-*.rpm "$OUT/limusic-native-x86_64.rpm"
+rpmbuild --quiet -bb --target x86_64 --define "_topdir $work/rpm" "$work/limusic-myagosec.spec"
+mv "$work"/rpm/RPMS/x86_64/limusic-myagosec-*.rpm "$OUT/limusic-native-x86_64.rpm"
 
-# One entry in the app menu, not two.
-grep -x NoDisplay=true "$root/usr/share/applications/limusic-native.desktop" >/dev/null \
-  || { echo "limusic-native.desktop is not hidden" >&2; exit 1; }
-# One program for a Listen Together invite's link.
-[ "$(grep -lx 'MimeType=x-scheme-handler/limusic;' "$root"/usr/share/applications/*.desktop)" = \
-  "$root/usr/share/applications/limusic.desktop" ] \
-  || { echo "limusic.desktop alone should open limusic://" >&2; exit 1; }
-# What a user installs: each holds the app where the launcher points, and asks for libmpv.
-dpkg-deb -c "$OUT/limusic-native-x86_64.deb" | grep -E ' \./usr/lib/limusic-native/limusic-native$' >/dev/null \
-  || { echo "the .deb holds no usr/lib/limusic-native/limusic-native" >&2; exit 1; }
+grep -x NoDisplay=true "$root/usr/share/applications/$HIDDEN_DESKTOP" >/dev/null \
+  || { echo "$HIDDEN_DESKTOP is not hidden" >&2; exit 1; }
+[ "$(grep -lx 'MimeType=x-scheme-handler/limusic-myagosec;' "$root"/usr/share/applications/*.desktop)" = \
+  "$root/usr/share/applications/$DESKTOP" ] \
+  || { echo "$DESKTOP alone should register limusic-myagosec://" >&2; exit 1; }
+dpkg-deb -f "$OUT/limusic-native-x86_64.deb" Package | grep -x limusic-myagosec >/dev/null \
+  || { echo "the deb package is not uniquely named" >&2; exit 1; }
+dpkg-deb -c "$OUT/limusic-native-x86_64.deb" | grep -F "$LIBDIR/limusic-native" >/dev/null \
+  || { echo "the deb has no fork-native executable" >&2; exit 1; }
 dpkg-deb -f "$OUT/limusic-native-x86_64.deb" Depends | grep libmpv2 >/dev/null \
   || { echo "the .deb does not depend on libmpv2" >&2; exit 1; }
-rpm -qlp "$OUT/limusic-native-x86_64.rpm" | grep -x /usr/lib/limusic-native/limusic-native >/dev/null \
-  || { echo "the .rpm holds no /usr/lib/limusic-native/limusic-native" >&2; exit 1; }
+rpm -qp --qf '%{NAME}\n' "$OUT/limusic-native-x86_64.rpm" | grep -x limusic-myagosec >/dev/null \
+  || { echo "the rpm package is not uniquely named" >&2; exit 1; }
+rpm -qlp "$OUT/limusic-native-x86_64.rpm" | grep -x "$LIBDIR/limusic-native" >/dev/null \
+  || { echo "the .rpm holds no fork-native executable" >&2; exit 1; }
 rpm -qRp "$OUT/limusic-native-x86_64.rpm" | grep -x "libmpv.so.2()(64bit)" >/dev/null \
   || { echo "the .rpm does not require libmpv.so.2" >&2; exit 1; }
 ls -l "$OUT"/limusic-native-x86_64.{deb,rpm}

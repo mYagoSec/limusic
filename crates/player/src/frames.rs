@@ -20,13 +20,14 @@
 //! GPU memory).
 
 use std::ffi::{c_char, c_void, CStr};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use libmpv2::Mpv;
 use libmpv2_sys as sys;
 
-use crate::video::{set_visible, shrink, GlDisplay};
+use crate::video::{shrink, GlDisplay};
 use crate::{Decks, Player};
 
 /// How long the contexts outlive the picture going off screen: closing the view and opening it again
@@ -42,14 +43,79 @@ const GLOW_EVERY: Duration = Duration::from_millis(250);
 /// How often the video's own size is read again (it only changes with the file).
 const SIZE_EVERY: Duration = Duration::from_secs(2);
 
+/// How the shared video-frame renderer creates its MPV render context.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameRenderMode {
+    /// Try OpenGL first and fall back to MPV's software renderer, matching normal playback.
+    #[default]
+    Auto,
+    /// Require OpenGL. Initialization failure is reported instead of silently measuring software.
+    OpenGl,
+    /// Skip GL initialization and require MPV's software render API.
+    Software,
+}
+
+/// Identity of the MPV source that produced a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FrameSourceToken {
+    slot: usize,
+    generation: u64,
+}
+
 /// One picture of the video: BGRA, rows top first, every alpha 255.
 pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
     pub bgra: Vec<u8>,
+    source_token: Option<FrameSourceToken>,
 }
 
 type Sink = Box<dyn Fn(VideoFrame) + Send + Sync>;
+
+/// A source of video frames, independent of where its mpv instance gets its audio.
+///
+/// Slots are stable for the lifetime of a `VideoFrames` handle and limited to `0..2`: the main
+/// player uses one slot per crossfade deck, while a secondary visual player can use slot zero
+/// without joining the main player's audio queue. `active_slot` must name a populated slot.
+pub(crate) trait FrameSource: Send + Sync + 'static {
+    fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>>;
+    fn active_slot(&self) -> usize;
+    /// A single atomic snapshot of a loaded source. None means its file is still changing.
+    fn source_epoch(&self, _slot: usize) -> Option<u64> {
+        Some(1)
+    }
+    fn set_visible(&self, on: bool);
+
+    /// Called when a slot is added after the frame renderer was created.
+    fn on_slot_added(&self, _wake: Box<dyn Fn() + Send + Sync>) {}
+}
+
+impl FrameSource for Decks {
+    fn mpv_for_slot(&self, slot: usize) -> Option<Arc<Mpv>> {
+        if slot < 2 {
+            Decks::mpv(self, slot).cloned()
+        } else {
+            None
+        }
+    }
+
+    fn active_slot(&self) -> usize {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    fn source_epoch(&self, slot: usize) -> Option<u64> {
+        let epoch = self.frame_generation.get(slot)?.load(Ordering::Acquire);
+        (epoch & 1 == 1).then_some(epoch)
+    }
+
+    fn set_visible(&self, on: bool) {
+        crate::video::set_visible(self, on);
+    }
+
+    fn on_slot_added(&self, wake: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.on_new_deck.set(wake);
+    }
+}
 
 /// The handle the window keeps. See [`Player::video_frames`].
 #[derive(Clone)]
@@ -58,7 +124,8 @@ pub struct VideoFrames {
 }
 
 struct Shared {
-    decks: Arc<Decks>,
+    source: Arc<dyn FrameSource>,
+    render_mode: FrameRenderMode,
     /// `(wayland, pointer)`: the window's display connection, for VA-API.
     display: Option<(bool, usize)>,
     on_frame: Sink,
@@ -76,12 +143,14 @@ struct Ctl {
     /// The box the picture fills, in device pixels, while it is on screen.
     size: Option<(u32, u32)>,
     glow: bool,
-    /// mpv has something new to draw, or a deck needs a context.
+    /// mpv has something new to draw, or a source slot needs a context.
     dirty: bool,
     running: bool,
     /// The thread has its contexts, so mpv can start a video output.
     ready: bool,
     hidden_at: Option<Instant>,
+    /// Strict test modes expose renderer setup errors to the isolated LoopPlayer example.
+    renderer_error: Option<String>,
 }
 
 impl Shared {
@@ -98,7 +167,7 @@ impl Shared {
             let c = self.ctl.lock().unwrap();
             c.ready && c.size.is_some()
         };
-        set_visible(&self.decks, on);
+        self.source.set_visible(on);
     }
 }
 
@@ -113,12 +182,32 @@ impl Player {
         on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
         on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
     ) -> VideoFrames {
+        VideoFrames::from_source(
+            self.decks.clone(),
+            display,
+            FrameRenderMode::Auto,
+            on_frame,
+            on_glow,
+        )
+    }
+}
+
+impl VideoFrames {
+    /// Build a renderer over any stable one- or two-slot video source.
+    pub(crate) fn from_source(
+        source: Arc<dyn FrameSource>,
+        display: Option<GlDisplay>,
+        render_mode: FrameRenderMode,
+        on_frame: impl Fn(VideoFrame) + Send + Sync + 'static,
+        on_glow: impl Fn(VideoFrame) + Send + Sync + 'static,
+    ) -> Self {
         let display = display.map(|d| match d {
             GlDisplay::Wayland(p) => (true, p as usize),
             GlDisplay::X11(p) => (false, p as usize),
         });
         let shared = Arc::new(Shared {
-            decks: self.decks.clone(),
+            source: source.clone(),
+            render_mode,
             display,
             on_frame: Box::new(on_frame),
             on_glow: Box::new(on_glow),
@@ -127,16 +216,14 @@ impl Player {
             vis: Mutex::new(()),
         });
         let weak = Arc::downgrade(&shared);
-        let _ = self.decks.on_new_deck.set(Box::new(move || {
+        source.on_slot_added(Box::new(move || {
             if let Some(s) = weak.upgrade() {
                 s.poke();
             }
         }));
         VideoFrames { shared }
     }
-}
 
-impl VideoFrames {
     /// The picture fills a box of `size` device pixels, or nobody can see it (`None`): mpv stops
     /// decoding video at once, and the contexts go after [`IDLE_GRACE`].
     pub fn show(&self, size: Option<(u32, u32)>) {
@@ -151,14 +238,43 @@ impl VideoFrames {
             c.size = size;
             c.hidden_at = size.is_none().then(Instant::now);
             if size.is_some() && !c.running {
+                c.renderer_error = None;
                 let me = s.clone();
-                let spawned =
-                    std::thread::Builder::new().name("mpv-frames".into()).spawn(move || run(me));
-                c.running = spawned.is_ok();
+                match std::thread::Builder::new().name("mpv-frames".into()).spawn(move || run(me)) {
+                    Ok(_) => c.running = true,
+                    Err(error) => {
+                        c.running = false;
+                        c.renderer_error =
+                            Some(format!("could not start MPV frame thread: {error}"));
+                    }
+                }
             }
             s.cv.notify_one();
         }
         s.sync_visible();
+    }
+
+    /// Whether a queued frame still belongs to the active MPV file/deck.
+    ///
+    /// Frames are handed to the UI asynchronously. A frame can therefore arrive after a deck
+    /// swap or after the same deck has loaded another file; the source token lets the consumer
+    /// discard that stale delivery instead of painting the previous track over the new one.
+    pub fn is_current(&self, frame: &VideoFrame) -> bool {
+        let Some(token) = frame.source_token else { return false };
+        let source = &self.shared.source;
+        let slot = source.active_slot();
+        let Some(epoch) = source.source_epoch(slot) else { return false };
+        token.slot == slot
+            && token.generation == epoch
+            && slot == source.active_slot()
+            && source.source_epoch(slot) == Some(epoch)
+    }
+
+    /// A strict renderer setup failure, if the selected mode could not be initialized.
+    ///
+    /// The normal Auto mode keeps its historical fallback behaviour.
+    pub fn renderer_error(&self) -> Option<String> {
+        self.shared.ctl.lock().unwrap().renderer_error.clone()
     }
 
     /// Whether to hand out the glow's small frames.
@@ -171,11 +287,31 @@ impl VideoFrames {
 /// period, contexts down; again if it came back meanwhile.
 fn run(s: Arc<Shared>) {
     loop {
-        let mut out = Out::new(&s);
+        let mut out = match Out::new(&s) {
+            Ok(out) => out,
+            Err(error) => {
+                renderer_failed(&s, error);
+                return;
+            }
+        };
+        if let Err(error) = out.active_context(&s) {
+            drop(out);
+            renderer_failed(&s, error);
+            return;
+        }
         s.ctl.lock().unwrap().ready = true;
-        off_thread(&s, |s| s.sync_visible());
-        out.pump(&s);
+        if let Err(error) = off_thread(&s, |s| s.sync_visible()) {
+            tracing::error!(%error, "video frames: could not schedule the visibility update");
+            drop(out);
+            renderer_failed(&s, format!("could not schedule MPV visibility update: {error}"));
+            return;
+        }
+        let result = out.pump(&s);
         drop(out);
+        if let Err(error) = result {
+            renderer_failed(&s, error);
+            return;
+        }
         // glibc keeps what the frames and the contexts freed, and its arenas only shrink from the
         // top: about 40 MB more resident after every video, until exit (measured, D44).
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -192,14 +328,33 @@ fn run(s: Arc<Shared>) {
     }
 }
 
-/// Run `job` on a thread of its own. The render thread never calls mpv outside its render API:
-/// a property call waits on the core, which can be waiting on that thread (render.h, Threading).
-fn off_thread(s: &Arc<Shared>, job: impl FnOnce(&Shared) + Send + 'static) {
-    let s = s.clone();
-    let _ = std::thread::Builder::new().name("mpv-frames-call".into()).spawn(move || job(&s));
+/// Record a renderer failure and let the next visible request retry from a clean context.
+fn renderer_failed(s: &Arc<Shared>, error: String) {
+    tracing::error!(%error, "video frames: requested renderer could not start");
+    {
+        let mut c = s.ctl.lock().unwrap();
+        c.renderer_error = Some(error);
+        c.ready = false;
+        c.running = false;
+        s.cv.notify_all();
+    }
+
+    // A failed render context must not leave MPV decoding video with nowhere to draw it.
+    // Keep the property change off this thread: MPV may be waiting for the render thread
+    // to return from its current render operation.
+    if let Err(error) = off_thread(s, |s| s.sync_visible()) {
+        tracing::error!(%error, "video frames: could not schedule MPV visibility reset after renderer failure");
+    }
 }
 
-/// mpv's render context for one deck.
+/// Run `job` on a thread of its own. The render thread never calls mpv outside its render API:
+/// a property call waits on the core, which can be waiting on that thread (render.h, Threading).
+fn off_thread(s: &Arc<Shared>, job: impl FnOnce(&Shared) + Send + 'static) -> std::io::Result<()> {
+    let s = s.clone();
+    std::thread::Builder::new().name("mpv-frames-call".into()).spawn(move || job(&s)).map(drop)
+}
+
+/// mpv's render context for one source slot.
 struct Ctx(*mut sys::mpv_render_context);
 
 impl Drop for Ctx {
@@ -252,51 +407,89 @@ fn take_redraw(ctx: *mut sys::mpv_render_context) -> bool {
     true
 }
 
-/// A video's size and the deck it was read on.
-type VideoSize = ((u32, u32), usize);
+/// A video's size and the exact MPV file/deck it was read on.
+type VideoSize = ((u32, u32), FrameSourceToken);
+
+/// The decoded-frame history belongs to each MPV context, not to the shared output box.
+fn reset_frame_state_for_source(
+    previous_source: &mut Option<FrameSourceToken>,
+    source: FrameSourceToken,
+    drawn: &mut Option<(u32, u32)>,
+    have: &mut bool,
+) -> bool {
+    if *previous_source == Some(source) {
+        return false;
+    }
+    *previous_source = Some(source);
+    *drawn = None;
+    *have = false;
+    true
+}
 
 /// The contexts and whatever they draw into. Field order is drop order: mpv's contexts go while
 /// the GL context they were made in is still current.
 struct Out {
     ctx: [Option<Ctx>; 2],
-    /// A deck whose context mpv refused, so it is not asked again on every wake.
+    /// A source slot whose context mpv refused, so it is not asked again on every wake.
     refused: [bool; 2],
     gl: Option<Gl>,
-    /// The video's own size and the deck it was read on, read off this thread (`off_thread`), and
+    /// The video's own size and the source slot it was read on, read off this thread (`off_thread`), and
     /// when it was last asked for.
     video: Arc<Mutex<Option<VideoSize>>>,
-    asked: Option<(usize, Instant)>,
+    /// At most one off-thread MPV dimension query may be outstanding for this renderer.
+    video_size_pending: Arc<AtomicBool>,
+    asked: Option<(FrameSourceToken, Instant)>,
     last_glow: Option<Instant>,
 }
 
+struct ResetPending(Arc<AtomicBool>);
+
+impl Drop for ResetPending {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 impl Out {
-    fn new(s: &Shared) -> Self {
-        let gl = match Gl::new() {
-            Ok(gl) => Some(gl),
-            Err(e) => {
-                tracing::warn!(error = %e, "video frames: no GL context, rendering in software");
-                None
-            }
+    fn new(s: &Shared) -> Result<Self, String> {
+        let gl = match s.render_mode {
+            FrameRenderMode::Auto => match Gl::new() {
+                Ok(gl) => Some(gl),
+                Err(error) => {
+                    tracing::warn!(%error, "video frames: no GL context, rendering in software");
+                    None
+                }
+            },
+            FrameRenderMode::OpenGl => Some(Gl::new().map_err(|error| {
+                format!("OpenGL was requested, but its context could not be initialized: {error}")
+            })?),
+            FrameRenderMode::Software => None,
         };
+        tracing::info!(
+            renderer = if gl.is_some() { "opengl" } else { "software" },
+            mode = ?s.render_mode,
+            "video frames: render backend selected"
+        );
         let mut out = Out {
             ctx: [None, None],
             refused: [false; 2],
             gl,
             video: Arc::default(),
+            video_size_pending: Arc::new(AtomicBool::new(false)),
             asked: None,
             last_glow: None,
         };
-        out.ensure(s);
-        out
+        out.ensure(s)?;
+        Ok(out)
     }
 
-    /// A render context for every deck that has none yet.
-    fn ensure(&mut self, s: &Shared) {
-        for deck in 0..2 {
-            if self.ctx[deck].is_some() || self.refused[deck] {
+    /// A render context for every source slot that has none yet.
+    fn ensure(&mut self, s: &Shared) -> Result<(), String> {
+        for slot in 0..2 {
+            if self.ctx[slot].is_some() || self.refused[slot] {
                 continue;
             }
-            let Some(mpv) = s.decks.mpv(deck) else { continue };
+            let Some(mpv) = s.source.mpv_for_slot(slot) else { continue };
             let mut init = sys::mpv_opengl_init_params {
                 get_proc_address: Some(gl_proc),
                 get_proc_address_ctx: std::ptr::null_mut(),
@@ -315,25 +508,38 @@ impl Out {
             }
             params.push(END);
             let mut ctx = std::ptr::null_mut();
-            // SAFETY: a live handle (the decks outlive this thread), a terminated parameter list
+            // SAFETY: a live handle (the source outlives this thread), a terminated parameter list
             // whose pointers outlive the call, and on the GL thread with its context current.
             let err = unsafe {
                 sys::mpv_render_context_create(&mut ctx, mpv.ctx.as_ptr(), params.as_mut_ptr())
             };
             if err < 0 && self.gl.is_some() {
-                // A context too old for mpv (a generic Windows GL 1.1, say): software for both
-                // decks, the GL ones freed first while their context is still current.
-                let error = sys::mpv_error_str(err);
-                tracing::warn!(deck, error, "video frames: mpv refused GL, rendering in software");
+                // Normal playback may fall back to software; strict V1 OpenGL must not.
+                let error = sys::mpv_error_str(err).to_string();
+                if s.render_mode == FrameRenderMode::OpenGl {
+                    return Err(format!(
+                        "MPV refused the requested OpenGL render context: {error}"
+                    ));
+                }
+                tracing::warn!(slot, %error, "video frames: mpv refused GL, rendering in software");
                 self.ctx = [None, None];
                 self.gl = None;
                 return self.ensure(s);
             }
             if err < 0 {
-                tracing::warn!(deck, error = sys::mpv_error_str(err), "video frames: no context");
-                self.refused[deck] = true;
+                let error = sys::mpv_error_str(err).to_string();
+                if s.render_mode != FrameRenderMode::Auto {
+                    return Err(format!("MPV refused the requested render context: {error}"));
+                }
+                tracing::warn!(slot, %error, "video frames: no context");
+                self.refused[slot] = true;
                 continue;
             }
+            tracing::debug!(
+                slot,
+                renderer = if self.gl.is_some() { "opengl" } else { "software" },
+                "video frames: MPV render context created"
+            );
             // SAFETY: `s` outlives every context (see `on_update`).
             unsafe {
                 sys::mpv_render_context_set_update_callback(
@@ -342,15 +548,47 @@ impl Out {
                     s as *const Shared as *mut c_void,
                 )
             };
-            self.ctx[deck] = Some(Ctx(ctx));
+            self.ctx[slot] = Some(Ctx(ctx));
         }
+        Ok(())
+    }
+
+    /// Claim the single asynchronous MPV dimension query slot.
+    fn claim_video_size_query(&self) -> bool {
+        self.video_size_pending
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    /// Resolve the active source context, retrying once if a deck was just published.
+    fn active_context(
+        &mut self,
+        s: &Shared,
+    ) -> Result<(usize, *mut sys::mpv_render_context), String> {
+        self.ensure(s)?;
+        let mut slot = s.source.active_slot();
+        let mut ctx = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0);
+        if ctx.is_none() {
+            // A second deck may be published just after the first ensure pass. Re-check once on
+            // this render thread before treating the active slot as a real failure.
+            self.ensure(s)?;
+            slot = s.source.active_slot();
+            ctx = self.ctx.get(slot).and_then(|ctx| ctx.as_ref()).map(|c| c.0);
+        }
+        ctx.map(|ctx| (slot, ctx)).ok_or_else(|| {
+            format!(
+                "no MPV render context is available for active source slot {slot} in {:?} mode",
+                s.render_mode
+            )
+        })
     }
 
     /// Wait for something to draw, draw it, hand it over; return once the picture has been off
     /// screen for [`IDLE_GRACE`].
-    fn pump(&mut self, s: &Arc<Shared>) {
+    fn pump(&mut self, s: &Arc<Shared>) -> Result<(), String> {
         let mut drawn: Option<(u32, u32)> = None;
-        // mpv has drawn a frame since the picture last came on screen.
+        let mut drawn_source = None;
+        // The active MPV context has drawn a frame since this source file became active.
         let mut have = false;
         loop {
             let (size, glow) = {
@@ -363,20 +601,22 @@ impl Out {
                     let gone = c.hidden_at.map_or(IDLE_GRACE, |t| t.elapsed());
                     let Some(left) = IDLE_GRACE.checked_sub(gone).filter(|d| !d.is_zero()) else {
                         c.ready = false;
-                        return;
+                        return Ok(());
                     };
                     c = s.cv.wait_timeout(c, left).unwrap().0;
                 }
                 c.dirty = false;
                 (c.size, c.glow)
             };
-            self.ensure(s);
-            let deck = s.decks.active.load(Ordering::SeqCst);
-            let Some(ctx) = self.ctx[deck].as_ref().map(|c| c.0) else {
-                drawn = size;
-                have = false;
-                continue;
-            };
+            let (slot, ctx) = self.active_context(s)?;
+            // A replacement command invalidates the old file immediately, before MPV emits
+            // FileLoaded. Do not let a frame from the outgoing file acquire the new generation
+            // during that gap.
+            let Some(epoch) = s.source.source_epoch(slot) else { continue };
+            let source = FrameSourceToken { slot, generation: epoch };
+            if reset_frame_state_for_source(&mut drawn_source, source, &mut drawn, &mut have) {
+                self.last_glow = None;
+            }
             // SAFETY: a live context, on its thread.
             let flags = unsafe { sys::mpv_render_context_update(ctx) };
             let fresh = flags & sys::mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME as u64 != 0;
@@ -392,7 +632,7 @@ impl Out {
             if !have && take_redraw(ctx) {
                 continue;
             }
-            let target = target(size, self.video_size(s, deck));
+            let target = target(size, self.video_size(s, source));
             let glow = glow && self.last_glow.is_none_or(|t| t.elapsed() >= GLOW_EVERY);
             if glow {
                 self.last_glow = Some(Instant::now());
@@ -405,27 +645,46 @@ impl Out {
             // readback that fails would stall it to its timeout.
             // Drawn even if the readback failed: a redraw then brings the picture.
             have = true;
-            if let Some(frame) = frame {
+            // The deck or file may have changed while MPV rendered. Do not enqueue a frame
+            // produced by a source that is no longer active.
+            if s.source.active_slot() != source.slot
+                || s.source.source_epoch(source.slot) != Some(source.generation)
+            {
+                continue;
+            }
+            if let Some(mut frame) = frame {
+                frame.source_token = Some(source);
                 (s.on_frame)(frame);
             }
         }
     }
 
-    /// `dwidth` x `dheight` of the deck's video (its display size), re-read now and then off this
-    /// thread; the last answer meanwhile, none until the first.
-    fn video_size(&mut self, s: &Arc<Shared>, deck: usize) -> Option<(u32, u32)> {
-        let stale = self.asked.is_none_or(|(d, at)| d != deck || at.elapsed() >= SIZE_EVERY);
-        if stale {
-            self.asked = Some((deck, Instant::now()));
-            let slot = self.video.clone();
-            off_thread(s, move |s| {
-                let Some(mpv) = s.decks.mpv(deck) else { return };
-                let read = |k| mpv.get_property::<i64>(k).ok().filter(|&v| v > 0).map(|v| v as u32);
-                *slot.lock().unwrap() = read("dwidth").zip(read("dheight")).map(|v| (v, deck));
-            });
+    /// `dwidth` x `dheight` of the source slot's video, re-read now and then off this thread; the
+    /// last answer meanwhile, none until the first.
+    fn video_size(&mut self, s: &Arc<Shared>, source: FrameSourceToken) -> Option<(u32, u32)> {
+        let stale =
+            self.asked.is_none_or(|(last, at)| last != source || at.elapsed() >= SIZE_EVERY);
+        if stale && self.claim_video_size_query() {
+            self.asked = Some((source, Instant::now()));
+            let video = self.video.clone();
+            let pending = self.video_size_pending.clone();
+            if let Err(error) = off_thread(s, move |s| {
+                let _reset_pending = ResetPending(pending);
+                let size = s.source.mpv_for_slot(source.slot).and_then(|mpv| {
+                    let read =
+                        |k| mpv.get_property::<i64>(k).ok().filter(|&v| v > 0).map(|v| v as u32);
+                    read("dwidth").zip(read("dheight"))
+                });
+                *video.lock().unwrap() = size.map(|v| (v, source));
+            }) {
+                self.video_size_pending.store(false, Ordering::Release);
+                // Keep the attempt timestamp so a resource-exhaustion failure does not retry
+                // thread creation on every delivered frame.
+                tracing::warn!(%error, "video frames: could not schedule source-size query");
+            }
         }
         let known = *self.video.lock().unwrap();
-        known.filter(|(_, d)| *d == deck).map(|(v, _)| v)
+        known.filter(|(_, token)| *token == source).map(|(v, _)| v)
     }
 
     fn render_sw(
@@ -460,7 +719,7 @@ impl Out {
                 (s.on_glow)(bottom_up_rgba_to_bgra(gw, gh, &rgba));
             }
         }
-        Some(VideoFrame { width: w, height: h, bgra })
+        Some(VideoFrame { width: w, height: h, bgra, source_token: None })
     }
 }
 
@@ -472,7 +731,7 @@ fn bottom_up_rgba_to_bgra(w: usize, h: usize, rgba: &[u8]) -> VideoFrame {
             bgra.extend_from_slice(&[p[2], p[1], p[0], 255]);
         }
     }
-    VideoFrame { width: w as u32, height: h as u32, bgra }
+    VideoFrame { width: w as u32, height: h as u32, bgra, source_token: None }
 }
 
 /// The render target for a box of `size` device pixels: the box's shape (mpv letterboxes a video
@@ -700,7 +959,7 @@ impl Gl {
                     let at = bgra.as_mut_ptr().cast();
                     (gl.ReadPixels)(0, 0, lw as i32, lh as i32, GL_BGRA, GL_UNSIGNED_BYTE, at);
                 }
-                on_glow(VideoFrame { width: lw, height: lh, bgra });
+                on_glow(VideoFrame { width: lw, height: lh, bgra, source_token: None });
             }
         }
         let fbo = self.resize(w, h);
@@ -799,7 +1058,7 @@ impl Gl {
             if !p.is_null() {
                 let bgra = std::slice::from_raw_parts(p as *const u8, n).to_vec();
                 (gl.UnmapBuffer)(GL_PIXEL_PACK_BUFFER);
-                frame = Some(VideoFrame { width: w, height: h, bgra });
+                frame = Some(VideoFrame { width: w, height: h, bgra, source_token: None });
             }
             (gl.BindBuffer)(GL_PIXEL_PACK_BUFFER, 0);
         }
@@ -1206,6 +1465,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn switching_source_slot_or_file_resets_the_previous_frames_history() {
+        let first = FrameSourceToken { slot: 0, generation: 1 };
+        let second_slot = FrameSourceToken { slot: 1, generation: 1 };
+        let second_file = FrameSourceToken { slot: 1, generation: 2 };
+        let (mut source, mut drawn, mut have) = (Some(first), Some((720, 720)), true);
+        assert!(reset_frame_state_for_source(&mut source, second_slot, &mut drawn, &mut have));
+        assert_eq!(source, Some(second_slot));
+        assert_eq!(drawn, None);
+        assert!(!have);
+
+        drawn = Some((720, 720));
+        have = true;
+        assert!(
+            reset_frame_state_for_source(&mut source, second_file, &mut drawn, &mut have),
+            "a new file in the same deck also needs a clean first-frame state"
+        );
+        assert_eq!(drawn, None);
+        assert!(!have);
+
+        // A wake for the same source must not discard a frame that was already delivered.
+        drawn = Some((720, 720));
+        have = true;
+        assert!(!reset_frame_state_for_source(&mut source, second_file, &mut drawn, &mut have));
+        assert_eq!(drawn, Some((720, 720)));
+        assert!(have);
+    }
+
+    #[test]
     fn the_target_keeps_the_box_shape_and_its_caps() {
         // A 16:9 box smaller than the cap: its own size.
         assert_eq!(target((1150, 647), None), (1150, 647));
@@ -1227,5 +1514,223 @@ mod tests {
         let f = bottom_up_rgba_to_bgra(1, 2, &rgba);
         assert_eq!((f.width, f.height), (1, 2));
         assert_eq!(f.bgra, [255, 0, 0, 255, 0, 0, 255, 255]);
+    }
+}
+
+#[cfg(test)]
+mod renderer_failure_tests {
+    use super::{renderer_failed, FrameRenderMode, FrameSource, Shared};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::{mpsc, Arc, Condvar, Mutex};
+    use std::thread::ThreadId;
+    use std::time::Duration;
+
+    struct VisibilityProbe {
+        changed: mpsc::Sender<(bool, ThreadId)>,
+    }
+
+    impl FrameSource for VisibilityProbe {
+        fn mpv_for_slot(&self, _slot: usize) -> Option<Arc<libmpv2::Mpv>> {
+            None
+        }
+
+        fn active_slot(&self) -> usize {
+            0
+        }
+
+        fn set_visible(&self, visible: bool) {
+            let _ = self.changed.send((visible, std::thread::current().id()));
+        }
+    }
+
+    #[test]
+    fn renderer_failure_disables_video_visibility_off_the_render_thread() {
+        let (changed, visibility) = mpsc::channel();
+        let caller_thread = std::thread::current().id();
+        let source: Arc<dyn FrameSource> = Arc::new(VisibilityProbe { changed });
+        let mut ctl = super::Ctl::default();
+        ctl.size = Some((640, 360));
+        ctl.running = true;
+        ctl.ready = true;
+        let shared = Arc::new(Shared {
+            source,
+            render_mode: FrameRenderMode::OpenGl,
+            display: None,
+            on_frame: Box::new(|_| {}),
+            on_glow: Box::new(|_| {}),
+            ctl: Mutex::new(ctl),
+            cv: Condvar::new(),
+            vis: Mutex::new(()),
+        });
+
+        renderer_failed(&shared, "simulated renderer failure".into());
+
+        let (visible, update_thread) = visibility.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!visible, "a failed renderer must stop the source's video output");
+        assert_ne!(update_thread, caller_thread, "MPV visibility must be changed off-thread");
+        let ctl = shared.ctl.lock().unwrap();
+        assert!(!ctl.ready);
+        assert!(!ctl.running);
+        assert_eq!(ctl.renderer_error.as_deref(), Some("simulated renderer failure"));
+    }
+
+    struct SwitchingSlotProbe {
+        calls: AtomicUsize,
+    }
+
+    impl FrameSource for SwitchingSlotProbe {
+        fn mpv_for_slot(&self, _slot: usize) -> Option<Arc<libmpv2::Mpv>> {
+            None
+        }
+
+        fn active_slot(&self) -> usize {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                0
+            } else {
+                1
+            }
+        }
+
+        fn set_visible(&self, _visible: bool) {}
+    }
+
+    struct SourceTokenProbe {
+        slot: AtomicUsize,
+        generations: [AtomicU64; 2],
+        ready: AtomicBool,
+    }
+
+    impl FrameSource for SourceTokenProbe {
+        fn mpv_for_slot(&self, _slot: usize) -> Option<Arc<libmpv2::Mpv>> {
+            None
+        }
+
+        fn active_slot(&self) -> usize {
+            self.slot.load(Ordering::SeqCst)
+        }
+
+        fn source_epoch(&self, slot: usize) -> Option<u64> {
+            self.ready
+                .load(Ordering::Acquire)
+                .then(|| self.generations[slot].load(Ordering::Acquire))
+        }
+
+        fn set_visible(&self, _visible: bool) {}
+    }
+
+    #[test]
+    fn queued_frames_are_rejected_after_a_file_or_deck_change() {
+        let source = Arc::new(SourceTokenProbe {
+            slot: AtomicUsize::new(0),
+            generations: [AtomicU64::new(3), AtomicU64::new(7)],
+            ready: AtomicBool::new(true),
+        });
+        let frames = super::VideoFrames::from_source(
+            source.clone(),
+            None,
+            FrameRenderMode::Auto,
+            |_| {},
+            |_| {},
+        );
+        let mut frame = super::VideoFrame {
+            width: 1,
+            height: 1,
+            bgra: vec![0; 4],
+            source_token: Some(super::FrameSourceToken { slot: 0, generation: 3 }),
+        };
+
+        assert!(frames.is_current(&frame));
+        source.ready.store(false, Ordering::Release);
+        assert!(!frames.is_current(&frame), "a replacement is not visible until FileLoaded");
+        source.ready.store(true, Ordering::Release);
+        assert!(frames.is_current(&frame));
+        source.generations[0].fetch_add(1, Ordering::SeqCst);
+        assert!(!frames.is_current(&frame), "a frame queued before FileLoaded is stale");
+
+        frame.source_token = Some(super::FrameSourceToken { slot: 0, generation: 4 });
+        assert!(frames.is_current(&frame));
+        source.slot.store(1, Ordering::SeqCst);
+        assert!(!frames.is_current(&frame), "a frame from the outgoing deck is stale");
+    }
+
+    #[test]
+    fn only_one_video_size_query_can_be_pending() {
+        let pending = Arc::new(AtomicBool::new(false));
+        let out = super::Out {
+            ctx: [None, None],
+            refused: [false; 2],
+            gl: None,
+            video: Arc::default(),
+            video_size_pending: pending.clone(),
+            asked: None,
+            last_glow: None,
+        };
+
+        assert!(out.claim_video_size_query());
+        assert!(!out.claim_video_size_query());
+        drop(super::ResetPending(pending));
+        assert!(out.claim_video_size_query());
+    }
+
+    #[test]
+    fn active_slot_is_rechecked_after_context_retry() {
+        let source: Arc<dyn FrameSource> =
+            Arc::new(SwitchingSlotProbe { calls: AtomicUsize::new(0) });
+        let shared = Arc::new(Shared {
+            source,
+            render_mode: FrameRenderMode::Auto,
+            display: None,
+            on_frame: Box::new(|_| {}),
+            on_glow: Box::new(|_| {}),
+            ctl: Mutex::default(),
+            cv: Condvar::new(),
+            vis: Mutex::new(()),
+        });
+        let mut out = super::Out {
+            ctx: [None, None],
+            refused: [false; 2],
+            gl: None,
+            video: Arc::default(),
+            video_size_pending: Arc::new(AtomicBool::new(false)),
+            asked: None,
+            last_glow: None,
+        };
+
+        let error = out.active_context(&shared).err().expect("neither test slot has a context");
+        assert!(
+            error.contains("active source slot 1"),
+            "active slot must be re-read after the retry: {error}"
+        );
+    }
+
+    #[test]
+    fn missing_active_slot_context_fails_even_in_auto_mode() {
+        let (changed, _visibility) = mpsc::channel();
+        let source: Arc<dyn FrameSource> = Arc::new(VisibilityProbe { changed });
+        let mut ctl = super::Ctl::default();
+        ctl.size = Some((640, 360));
+        ctl.dirty = true;
+        let shared = Arc::new(Shared {
+            source,
+            render_mode: FrameRenderMode::Auto,
+            display: None,
+            on_frame: Box::new(|_| {}),
+            on_glow: Box::new(|_| {}),
+            ctl: Mutex::new(ctl),
+            cv: Condvar::new(),
+            vis: Mutex::new(()),
+        });
+        let mut out = super::Out {
+            ctx: [None, None],
+            refused: [false; 2],
+            gl: None,
+            video: Arc::default(),
+            video_size_pending: Arc::new(AtomicBool::new(false)),
+            asked: None,
+            last_glow: None,
+        };
+
+        let error = out.pump(&shared).expect_err("missing active context must fail");
+        assert!(error.contains("active source slot 0"), "unexpected renderer error: {error}");
     }
 }

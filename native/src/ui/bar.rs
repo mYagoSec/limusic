@@ -602,7 +602,7 @@ pub struct SeekRow {
     /// A thumb is held: the clock leaves it alone until it is let go, or it would pull it back to
     /// where the song is.
     pub(super) seeking: bool,
-    hovered: bool,
+    pub(super) hovered: bool,
     /// The seek fill's clock while the song plays (D72): mpv's position comes about four times a
     /// second, and a fill that waited for it moved in visible hops.
     coast: Option<Task<()>>,
@@ -778,6 +778,9 @@ impl Render for PlayerBar {
         let speed_chip = super::episode::speed_here(pb, cx);
         let now = pb.now.clone();
         let error = pb.error.clone();
+        // Snapshot Best Part while Playback is borrowed. Only the target survives this point,
+        // so the Playback borrow ends before listeners and animations need mutable `cx`.
+        let best_part = pb.best_part.filter(|target| *target - pb.song_secs() > 3.0);
         let (shuffle, repeat) = (q.shuffle, q.repeat.clone());
         let dynamic = shuffle && q.dynamic;
         // The ∞ by the title: autoplay added this track. Matched on the id, so a moment where the
@@ -1183,6 +1186,25 @@ impl Render for PlayerBar {
                         .when(playing_t < 1., |d| d.child(glyph("PlayIcon", 1. - playing_t)))
                         .when(playing_t > 0., |d| d.child(glyph("PauseIcon", playing_t))),
                 ),
+        );
+        let toggle = div().relative().flex_none().size(px(PLAY)).child(toggle).children(
+            best_part.map(|target| {
+                div()
+                    .absolute()
+                    .left(px((PLAY - 200.) / 2.))
+                    .bottom(px(PLAY + 14.))
+                    .w(px(200.))
+                    .h(px(28.))
+                    .flex()
+                    .justify_center()
+                    .child(super::best_part::pill(
+                        self.state.clone(),
+                        target,
+                        primary,
+                        on_primary,
+                        false,
+                    ))
+            }),
         );
         let next = hint(
             "next",

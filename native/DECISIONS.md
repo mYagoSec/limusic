@@ -3860,3 +3860,94 @@ so the whole time, outside what Customize layout can remove, and turns it off.
 - **Not in a backup** (`private_session` is in neither list): a restore could turn it on unseen.
 - **Listen Together is not part of it:** a room is joined to be heard.
 **Binds:** anything new that writes down or sends what plays asks `Db::private_session` first.
+
+### F11. The fork uses its own profile and OS identity (2026-12-29, mYagoSec fork)
+
+**Decision:** keep the visible in-app label `Limusic` temporarily, but use `com.myagosec.limusic`
+as the technical identifier for data, config, notifications and the Windows/macOS single-instance
+identity. Linux uses its own `limusic-myagosec` app/desktop ID. The fork stores its data under the
+new identifier, never under the upstream `com.limusic.desktop` directory.
+
+**Why:** users must be able to run the fork beside the upstream app without sharing SQLite, account
+tokens, settings, logs, custom fonts, autostart entries, notification grouping or single-instance
+state. The final product name remains a separate owner decision; this technical identifier is not
+that decision.
+
+**Binds:** any new storage or OS integration added to the fork must use the fork's identifier and
+must not search, migrate, overwrite or delete the upstream app's data without an explicit,
+non-destructive migration plan.
+
+### F12. The fork does not take over the upstream application (2026-12-29, mYagoSec fork)
+
+**Decision:** no installer, first-run path, startup hook or update process may uninstall the
+upstream app, rewrite its shortcuts, replace its protocol handler, repoint its autostart entry or
+change its package registration. The Windows takeover implementation and its CI test were removed.
+
+The fork registers only `limusic-myagosec://`; the invite parser accepts legacy `limusic://`
+links when pasted manually, but the OS-level handler remains upstream-owned. The upstream
+`limusic.app` invite page is not fork-owned and cannot yet hand a link to this fork.
+
+**Updater:** fail closed. No upstream URL or signing key is used. Automatic checks, installation
+controls and “Back to classic” are disabled until the fork has its own manifest and signing key.
+New builds are installed manually until that work is complete.
+
+**Binds:** a new installer, package, deep link or update path must be tested beside a real upstream
+installation before release. Uninstall tests must prove that upstream files, registry entries,
+shortcuts, protocol handlers and autostart remain unchanged.
+
+### F13. The fork does not reuse upstream community credentials or support destinations (2026-12-29)
+
+**Decision:** Discord Rich Presence stays disabled until a fork-owned Discord application ID is
+configured at build time. The About page and bug-report form must not direct users to the upstream
+maintainer's Discord or Ko-fi; issue reporting points to this fork.
+
+**Binds:** external community links, OAuth applications, API credentials and support destinations
+must be fork-owned or explicitly labelled as upstream services. Do not copy upstream secrets.
+
+### F14. Import from the old Tauri profile requires an explicit opt-in (2026-12-29)
+
+**Decision:** `native/src/ui/carry.rs` may import supported settings and some personal UI data
+(saved library entries, pins, shortcuts, Edit Home and recent searches), but it must not read the
+upstream Tauri WebView profile on an ordinary fork launch. The owner must set
+`LIMUSIC_FORK_IMPORT_UPSTREAM_SETTINGS=1` explicitly for the first import. It is non-destructive:
+the old profile is read-only, and existing settings in the fork database win.
+
+**Why:** the macOS fallback reader can locate `~/Library/WebKit/com.limusic.desktop`, which is
+outside the fork's new data directory. That implicit read would cross the profile boundary even
+though the SQLite database is separate. Linux uses the old profile's localstorage file when the
+explicit import is enabled; Windows WebView2 LevelDB is not read by the existing carry code.
+
+**Binds:** never enable this environment variable by default in installers or release workflows.
+Document its purpose and that it does not migrate accounts, credentials or the database. A future
+first-run migration UI must be explicit and preserve the old profile untouched.
+
+### F15. Decorative video uses an independent silent MPV source (2026-12-29, mYagoSec fork)
+
+**Decision:** the main music-video path keeps its existing `Decks` adapter. Decorative artwork and
+artist videos use a separate `LoopPlayer` MPV instance which never joins the audio decks, disables
+audio selection/output, and accepts only an existing local file. Both sources feed the same
+`VideoFrames` renderer through a small `FrameSource` contract: the music player uses its two
+crossfade slots; the secondary video player uses slot zero.
+
+**Why:** the player frames layer originally depended directly on `Arc<Decks>`, which would have
+coupled a long-running decorative loop to the audio engine. Reusing the music decks also means a
+visual effect could change audio state or lose sync during a crossfade.
+
+**Binds:** no artwork or artist-media feature may create, pause, seek, mute or change properties on
+the music player's `Decks`. A decorative source is local-file-only, silent, independently visible,
+and released through the existing five-second frame-context grace. Hardware-decoding and render
+mode remain measurement decisions (V1); `auto-safe` is only the prototype's initial candidate.
+
+### F16. This fork ships only a Windows x64 Setup installer (2026-12-29, mYagoSec fork)
+
+**Decision:** the supported product target for this fork is Windows 10/11 x64. The distributable is
+the NSIS Setup executable. Do not build or publish macOS/Linux application packages, portable ZIP
+archives, AppImages, Debian packages or RPMs for this fork.
+
+**Why:** the project owner's scope is explicitly the Windows desktop executable and installer. Other
+platforms add build, packaging and validation work without serving the intended product.
+
+**Binds:** CI for this fork must compile and test the Windows native app and produce its Setup.exe.
+Do not ask the owner to run macOS or Linux workflows. When a test artifact is needed, extract the
+Setup.exe before presenting it; do not deliver GitHub's ZIP wrapper or a portable ZIP. Windows
+installation, update, profile isolation and uninstall remain the required platform validations.
