@@ -1613,3 +1613,56 @@ A smoke CI anterior só demonstrou que a API WEB pública devolveu heatmaps e qu
 ### Escopo não incluído nesta correção
 - **Spotify Canvas / Animated Artwork não está incluído e não foi implementado** por esta build.
 - O foco imediato permanece corrigir e validar Best Part ponta a ponta; não declarar a funcionalidade entregue até a pílula aparecer e o seek funcionar no app Windows.
+
+---
+
+## Setup corretivo Best Part — commit f5a0766 (02/01/2027)
+
+### Artefato de entrega
+- Arquivo: `limusic-native-setup.exe`.
+- Código incluído: commit `f5a0766ea7f64daf816cba4af7f11fb700be342b` da branch `work/continuity-handoff`.
+- Plataforma: Windows x64; Setup NSIS por usuário.
+- Artifact GitHub Actions: `limusic-native-windows-setup`, ID `18431203346`, run `53210967829`.
+- ZIP do artifact: `limusic-native-windows-setup-f5a0766.zip`, 76.063.115 bytes; SHA-256 `05d4bac23cdc8f3aed4ff4d718c4ef91beabcfea726c752203e858fede1b7bc1`.
+- Executável extraído: 76.054.602 bytes; SHA-256 `d464f8e3a668a38a7c3484a822e551db6e6923aefed85949acea98b6c35b6cfe`.
+- O ZIP contém somente `limusic-native-setup.exe`. O arquivo foi baixado do artifact ID acima, extraído e verificado localmente por tamanho, tipo PE/NSIS e SHA-256.
+
+### Validação automatizada desta build
+- Checks run `53210967812`: sucesso, 13/13 etapas.
+- Native app run `53210967829`: sucesso.
+- Engine/innertube: 266 testes passaram na suíte de innertube; 527 passaram na suíte core; demais crates aplicáveis também passaram. Native desktop: **368 passaram**; Karaoke: **86 passaram**.
+- `cargo fmt --all --check`, formatação nativa, Clippy e verificação de exemplos passaram.
+- Live YouTube WEB smoke passou no mesmo commit: Mr. Brightside (`m2zUrruKjDQ`) gráfico de 223 s, pico `58.30 s`; Strobe (`9P5gQXslrR0`) gráfico de 635 s, pico `402.43 s`.
+- Windows x64 compile, import table, empacotamento, geração do Setup e artifact upload passaram.
+- Installer smoke passou: o Kill atinge somente o caminho exato do executável do fork; o Setup instala e faz self-check; a desinstalação remove somente registros/arquivos do fork e preserva upstream canaries e dados do usuário.
+
+### O que mudou em relação à build rejeitada 6ce2
+- Consulta agora tenta o video ID ativo e a contraparte Song/Video conhecida, validando duração antes de aceitar um alvo.
+- Para conta autenticada, pode esperar até cinco segundos para a consulta paralela de `/next` preencher a contraparte.
+- Reativar Best Part na configuração rearma a consulta da faixa atual, sem depender de trocar de música.
+- Logs agora registram o início/skip/cancelamento da consulta, IDs consultados, gráfico encontrado ou incompatível, publicação do alvo e recepção/aplicação do evento pela UI nativa.
+
+### Teste manual focado — prioridade máxima
+**Pré-condições:** usar a instalação `Limusic (mYagoSec)` atualizada por este Setup; sessão normal (não privada, guest ou remota); faixa normal do YouTube Music (não local, live ou podcast); Best Part habilitado.
+
+1. Instalar `limusic-native-setup.exe`. Se o fork estiver aberto, usar o botão `Kill Limusic and continue` quando ele for oferecido; o fluxo automatizado desta versão confirmou que o processo upstream com o mesmo nome não é encerrado.
+2. Abrir Limusic pelo Menu Iniciar e reproduzir **The Killers — Mr. Brightside** desde o começo, deixando tocar continuamente. Não é necessário abrir o Theater primeiro.
+3. A busca começa após cinco segundos de áudio efetivamente ouvido e pode precisar de alguns segundos adicionais para a resposta do YouTube. Antes de alcançar o pico (cerca de 58 s somente se a reprodução corresponder ao mesmo ID da smoke), deve aparecer a pílula compacta **Best Part** acima dos controles do player normal.
+4. Clicar na pílula. Critério de aprovação: a reprodução salta para perto do pico calculado e a pílula some após ser usada.
+5. Enquanto um alvo ainda estiver disponível, abrir Theater. Critério visual: a pílula maior aparece sobre a borda inferior central da capa; clicar também deve fazer seek para o mesmo ponto.
+6. Desligar e ligar novamente Best Part nas configurações sem trocar a faixa. A busca da faixa atual deve ser rearmada; observar a pílula antes de alcançar o alvo.
+7. Trocar de faixa e confirmar que a sugestão anterior desaparece.
+
+### Diagnóstico obrigatório caso o botão continue ausente
+- Não limpar cache, não apagar AppData e não reinstalar a build antiga.
+- Reproduzir uma faixa elegível desde o começo por pelo menos 15 segundos e anotar título, modo (player normal/Theater) e se pausou/trocou de faixa.
+- O log nativo do fork fica em `%APPDATA%\\com.myagosec.limusic\\limusic-native.log` (em geral `C:\\Users\\<usuário>\\AppData\\Roaming\\com.myagosec.limusic\\limusic-native.log`). O app mantém o log da execução atual; `limusic-native.log.1` é o anterior.
+- Procurar/fornecer as linhas com `Best Part lookup`, `Best Part querying public replay graph`, `Best Part replay graph found`, `Best Part publishing target to the native UI`, `Native UI received Best Part event` e `Native UI processed Best Part event`.
+- Enviar somente o trecho de log ao redor dessas mensagens e ocultar qualquer informação de conta/identificador pessoal que não seja necessária. Não enviar banco de dados, credenciais ou a pasta AppData inteira.
+- Interpretação: sem `lookup starting` = gatilho/guarda; lookup sem gráfico = identidade/contraparte/API/duração; publicação sem evento recebido = ponte de eventos; evento recebido com `applied=false` = identidade do vídeo/modelo; `applied=true` e sem botão = renderização/posicionamento/visibilidade do componente.
+
+### Limites — não confundir aprovação da CI com validação física
+- **A pílula visível, seu clique e o seek ainda precisam de confirmação no Windows interativo do responsável.** CI testa backend, modelos, compilação e o instalador, não captura pixels da interface nem realiza o clique manual do usuário.
+- A smoke ao vivo usa dois IDs públicos fixos; os segundos exatos só correspondem quando o aplicativo reproduz o mesmo upload/corte. A correção da contraparte pretende cobrir diferenças Song/Video, mas não garante gráfico disponível para todo upload.
+- Spotify Canvas / Animated Artwork continua **não implementado** e não está incluído neste Setup. Não anunciar como parte da entrega.
+- PR #1 permanece Draft, aberto, base `dev`; não fazer merge sem aprovação explícita.
